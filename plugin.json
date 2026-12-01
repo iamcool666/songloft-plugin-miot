@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/songloft-org/plugin-toolchain/main/schemas/plugin.schema.json",
   "name": "智能音箱",
-  "version": "2026.12.1.2",
+  "version": "2026.12.1.3",
   "description": "通过 MIoT 协议把歌曲投放到智能音箱设备",
   "author": "Songloft Team",
   "homepage": "https://github.com/iamcool666/songloft-plugin-miot",
@@ -26,9 +26,9 @@
     "/dlna"
   ],
   "updateUrl": "https://raw.githubusercontent.com/iamcool666/songloft-plugin-miot/main/plugin.json",
-  "download_url": "https://github.com/iamcool666/songloft-plugin-miot/releases/download/v2026.12.1.2/miot.jsplugin.zip",
-  "entryHash": "b2597759a9296c6a712bc1c46ae313f851039281bad85be3a699132571e6fa5d",
-  "zipHash": "3a4c823d4e128419eedf5f65e3d5bb16230e82363a4983aa62b61ffe9ba8fbe6",
-  "releaseSource": "d346d076efdb489921d51281a684146ed767d371",
+  "download_url": "https://github.com/iamcool666/songloft-plugin-miot/releases/download/v2026.12.1.3/miot.jsplugin.zip",
+  "entryHash": "0e019f766907d7bfae9f9a881f2f979f0f0076217081667be567660bfc20c45e",
+  "zipHash": "cde8ec322ac4659766330bcd97b529e9e4c6a992d36a6495f293c097a7a4ddd6",
+  "releaseSource": "6e0bbccc145b012eafcf5fe24ec2e882f1e10543",
   "staticHash": false
 }
