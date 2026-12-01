@@ -100,7 +100,7 @@ test('batch pushes and new commits during builds each get an immutable matching 
     assert.equal(JSON.parse(f.execute('git', ['show', `v${item.version}:plugin.json`], f.root)).version, item.version);
   }
   assert.deepEqual(f.publish(), [], 'queued reruns must not publish bot metadata commits');
-  assert.equal(f.releases.length, 3);
+  assert.equal(f.releases.length, 4);
 });
 
 test('batch queue excludes documentation commits between code commits and at its tail', t => {
