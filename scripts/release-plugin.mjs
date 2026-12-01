@@ -45,7 +45,7 @@ export function isVersionCommit(author, subject) {
 function hasPackageChanges(paths) {
   // Fork-only release plumbing and distribution metadata must not create plugin releases.
   return paths.some(path => !/^docs\//.test(path) && !/\.mdx?$/i.test(path) &&
-    path !== 'plugin.json' && path !== 'scripts/release-plugin.mjs' &&
+    path !== 'plugin.json' && path !== 'scripts/release-plugin.mjs' && !path.startsWith('tests/') &&
     !path.startsWith('.github/workflows/'));
 }
 
