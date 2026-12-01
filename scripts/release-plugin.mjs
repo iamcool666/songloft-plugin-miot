@@ -194,6 +194,9 @@ export function releasePending({ root, repository, toolchain, now = () => new Da
         run('npm', ['run', 'validate'], snapshot, false);
         run('npx', ['tsc', '--noEmit'], snapshot, false);
         run('npm', ['run', 'typecheck', '--prefix', 'frontend'], snapshot, false);
+        // Keep fork-owned release tests current when building older upstream source snapshots.
+        copyFileSync(join(root, 'scripts/release-plugin.mjs'), join(snapshot, 'scripts/release-plugin.mjs'));
+        copyFileSync(join(root, 'tests/release_pipeline.test.mjs'), join(snapshot, 'tests/release_pipeline.test.mjs'));
         const testFiles = run('git', ['ls-files', 'tests/*.test.mjs'], snapshot).split('\n').filter(Boolean);
         run('node', ['--experimental-strip-types', '--test', ...testFiles], snapshot, false);
         run('npm', ['test', '--prefix', 'frontend'], snapshot, false);
