@@ -1,8 +1,6 @@
 name: Validate Remote Caller Intercom (Miot)
 
 on:
-  push:
-    branches: [feature/remote-caller-intercom]
   pull_request:
     branches: [main]
 
