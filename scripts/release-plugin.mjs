@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -106,7 +106,7 @@ export function releasePending({ root, repository, toolchain, now = () => new Da
         run('npm', ['run', 'validate'], snapshot, false);
         run('npx', ['tsc', '--noEmit'], snapshot, false);
         run('npm', ['run', 'typecheck', '--prefix', 'frontend'], snapshot, false);
-        const testFiles = run('git', ['ls-files', 'tests/*.test.mjs'], snapshot).split('\n').filter(Boolean);
+        // Test the current fork release pipeline against every source snapshot; release tooling is fork-owned.\n        copyFileSync(join(root, 'scripts/release-plugin.mjs'), join(snapshot, 'scripts/release-plugin.mjs'));\n        copyFileSync(join(root, 'tests/release_pipeline.test.mjs'), join(snapshot, 'tests/release_pipeline.test.mjs'));\n        const testFiles = run('git', ['ls-files', 'tests/*.test.mjs'], snapshot).split('\n').filter(Boolean);
         run('node', ['--experimental-strip-types', '--test', ...testFiles], snapshot, false);
         run('npm', ['test', '--prefix', 'frontend'], snapshot, false);
       }
