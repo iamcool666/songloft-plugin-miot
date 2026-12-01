@@ -59,7 +59,7 @@ function fixture(t, { documentation = false } = {}) {
   if (documentation) changeFile('README.md', 'Read me');
   git('push', 'origin', 'main');
   execute('git', ['clone', '--branch', 'main', remote, root], directory);
-  const releases = [], builds = [];
+  const releases = [{ tag_name: 'v2026.10.15', body: 'Baseline release', draft: false, prerelease: false }], builds = [];
   let failPush = false, failBuild = false, appendCommit;
   const run = (command, args, cwd) => {
     if (command === 'gh') {
@@ -108,7 +108,7 @@ test('batch queue excludes documentation commits between code commits and at its
   const result = f.publish();
   assert.deepEqual(result.map(item => item.source), [f.first, f.second]);
   assert.deepEqual(result.map(item => item.version), ['2026.10.15.1', '2026.10.15.2']);
-  assert.equal(f.releases.length, 2);
+  assert.equal(f.releases.length, 3);
   assert.deepEqual(f.publish(), [], 'manual dispatch must not publish the documentation tail');
 });
 
@@ -124,29 +124,29 @@ test('documentation-only additions and deletions use no revision and later code 
   f.changeFile('README.MD', null);
   f.git('push', 'origin', 'main');
   assert.deepEqual(f.publish(), []);
-  assert.equal(f.releases.length, 2);
+  assert.equal(f.releases.length, 3);
   const third = f.commit('third');
   f.git('push', 'origin', 'main');
   assert.deepEqual(f.publish(), [{ source: third, version: '2026.10.15.3' }]);
-  assert.equal(f.releases.length, 3);
+  assert.equal(f.releases.length, 4);
 });
 
 test('failed checks never publish or advance that commit, rerun resumes the queue', t => {
   const f = fixture(t); f.failBuild(true);
   assert.throws(() => f.publish(), /quality failed/);
-  assert.equal(f.releases.length, 1);
+  assert.equal(f.releases.length, 2);
   assert.equal(JSON.parse(f.execute('git', ['show', 'origin/main:plugin.json'], f.root)).releaseSource, f.first);
   f.failBuild(false);
   assert.deepEqual(f.publish().map(item => item.source), [f.second]);
-  assert.equal(f.releases.length, 2);
+  assert.equal(f.releases.length, 3);
 });
 
 test('release success followed by metadata push failure is recovered without duplicate publication', t => {
   const f = fixture(t); f.failPush(true);
   assert.throws(() => f.publish(), /push rejected/);
-  assert.equal(f.releases.length, 1);
+  assert.equal(f.releases.length, 2);
   f.failPush(false);
   assert.deepEqual(f.publish().map(item => item.source), [f.second]);
-  assert.equal(f.releases.length, 2);
+  assert.equal(f.releases.length, 3);
   assert.equal(f.builds.filter(item => item.source === f.first).length, 1);
 });
