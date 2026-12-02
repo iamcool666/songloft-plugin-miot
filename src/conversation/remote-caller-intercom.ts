@@ -1,5 +1,6 @@
 import type { ConversationMessage } from '../types';
 import { conversationQuery } from './query';
+import type { ConfigManager } from '../config/manager';
 
 const CALLER_ENTRY = 'remote-caller';
 const MESSAGE_ACTION = 'miot.intercom.message';
@@ -29,15 +30,23 @@ function sessionKey(accountId: string, deviceId: string): string {
 export class RemoteCallerIntercom {
   private sessions = new Map<string, IntercomSession>();
 
-  constructor(private speak: (accountId: string, deviceId: string, text: string) => Promise<unknown>) {}
+  constructor(
+    private config: ConfigManager,
+    private speak: (accountId: string, deviceId: string, text: string) => Promise<unknown>,
+  ) {}
 
   async handle(message: ConversationMessage): Promise<boolean> {
     const text = conversationQuery(message);
     const command = normalizeCommand(text);
     const key = sessionKey(message.account_id, message.device_id);
     const session = this.sessions.get(key);
+    const voiceCommands = await this.config.getVoiceCommands();
+    const matches = (type: string) => voiceCommands.some(item =>
+      item.type === type && item.enabled !== false &&
+      (Array.isArray(item.keywords) ? item.keywords : []).some(keyword => normalizeCommand(keyword) === command),
+    );
 
-    if (command === '发信息') {
+    if (matches('remote_caller_intercom_enter')) {
       if (!session) {
         const next: IntercomSession = {
           accountId: message.account_id,
@@ -55,7 +64,7 @@ export class RemoteCallerIntercom {
       return true;
     }
 
-    if (command === '退出对讲') {
+    if (matches('remote_caller_intercom_exit')) {
       if (session) await this.exit(key, session, 'voice');
       return true;
     }

@@ -27,7 +27,11 @@ function createHarness() {
     return { conversationQuery: message => message.text || '' };
   }, module.exports);
   const { RemoteCallerIntercom } = module.exports;
-  const intercom = new RemoteCallerIntercom(async (_account, _device, text) => spoken.push(text));
+  const commands = [
+    { type: 'remote_caller_intercom_enter', keywords: ['发信息', '开始呼唤'], enabled: true },
+    { type: 'remote_caller_intercom_exit', keywords: ['退出对讲', '结束呼唤'], enabled: true },
+  ];
+  const intercom = new RemoteCallerIntercom({ getVoiceCommands: async () => commands }, async (_account, _device, text) => spoken.push(text));
   const message = text => ({
     account_id: 'account-1',
     device_id: 'device-1',
@@ -46,6 +50,15 @@ test('发信息 enters mode, sends a prompt, and does not forward the control ph
   assert.equal(h.sent[0].payload.active, true);
   assert.deepEqual(h.spoken, ['已进入对讲模式，请说。']);
   assert.equal([...h.timers.values()].length, 0, 'idle timer starts after the first recognized message');
+  h.intercom.close();
+});
+
+test('custom enter and exit keywords control intercom mode', async () => {
+  const h = createHarness();
+  assert.equal(await h.intercom.handle(h.message('开始呼唤')), true);
+  assert.equal(h.sent[0].payload.active, true);
+  assert.equal(await h.intercom.handle(h.message('结束呼唤')), true);
+  assert.equal(h.sent.at(-1).payload.active, false);
   h.intercom.close();
 });
 
