@@ -1352,13 +1352,7 @@ export default function VoiceSettings(props: any) {
                       ></SlIcon>
                       <NativeView>
                         <text>
-                          {displayText(
-                            String(command.type || '').trim() === 'remote_caller_intercom_enter'
-                              ? '进入远程呼唤对讲模式'
-                              : String(command.type || '').trim() === 'remote_caller_intercom_exit'
-                                ? '退出远程呼唤对讲模式'
-                                : vm.commandDisplayName(command.type),
-                          )}
+                          {displayText(vm.commandDisplayName(command.type))}
                         </text>
                       </NativeView>
                       {command.param ? (
