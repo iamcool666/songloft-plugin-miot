@@ -111,6 +111,16 @@ const pageState = {
       remote_caller_intercom_enter: '进入远程呼唤对讲模式',
       remote_caller_intercom_exit: '退出远程呼唤对讲模式',
     };
+    function commandDisplayName(type: string): string {
+      switch (type) {
+        case 'remote_caller_intercom_enter':
+          return '进入远程呼唤对讲模式';
+        case 'remote_caller_intercom_exit':
+          return '退出远程呼唤对讲模式';
+        default:
+          return commandLabels[type] || type;
+      }
+    }
     const commandIcons: Record<string, string> = {
       play_playlist: 'queue_music',
       play_artist: 'artist',
@@ -815,6 +825,7 @@ const pageState = {
       voicePanel,
       voicePanels,
       commandLabels,
+      commandDisplayName,
       commandIcons,
       parameterLabels,
       searchPriorityOptions,
@@ -1342,7 +1353,7 @@ export default function VoiceSettings(props: any) {
                       <NativeView>
                         <text>
                           {displayText(
-                            vm.commandLabels[command.type] || command.type,
+                            vm.commandDisplayName(command.type),
                           )}
                         </text>
                       </NativeView>
@@ -1359,7 +1370,7 @@ export default function VoiceSettings(props: any) {
                       <SlSwitch
                         modelValue={command.enabled !== false}
                         disabled={vm.commandSaving}
-                        ariaLabel={`启用${vm.commandLabels[command.type] || command.type}`}
+                        ariaLabel={`启用${vm.commandDisplayName(command.type)}`}
                         onUpdateModelValue={($event: any) => {
                           vm.setCommandEnabled(index, $event);
                         }}
