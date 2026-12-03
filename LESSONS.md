@@ -10,6 +10,22 @@
 
 ## 条目
 
+### 嵌入式 Lynx 的纵向拖动要使用插件视图坐标
+
+- 范围为 MIoT 歌单，发布版 v2026.12.2.3（`f997b5f`）在测试歌单溢出时缺少可拖动滚动条。迁移到 Lynx 的提交 `68b915e` 移除了原控件。见 [songloft-org/songloft#608](https://github.com/songloft-org/songloft/issues/608)。
+- 还原滚动条时，独立 Web 页使用 DOM `clientY` 可以拖动。嵌入宿主后，`clientY` 包含 54px 的宿主工具栏偏移，Lynx 的 `boundingClientRect` 已扣掉该偏移。千首夹具点击轨道顶部时实际滚到了 6296px。
+- 对齐坐标后再换算滚动量。Web 读取 Lynx 鼠标的 `y` 和触摸的视图相对坐标，Android 以插件根节点归一化测量。回归从真实嵌入页面拖动、点轨道并检查实际滚动位置，同时检查分页请求和搜索后短列表的滚动条。见 `frontend/tests/fast_scroll.browser.cjs` 和 `frontend/tests/paging.browser.cjs`。
+- 在宿主 `9fa3c23` 上用 Docker Chromium 121 通过独立和嵌入 Web 页回归。Android 14 模拟器载入同一原生 bundle，拖动到第 1000 首及页尾，再点轨道回到第 1 首。
+- Seen 1× (2026-12-03)。
+
+### 展开按需渲染区块验证 Lynx 模板绑定
+
+- 范围：[songloft-org/songloft-plugin-miot#157](https://github.com/songloft-org/songloft-plugin-miot/issues/157)，插件 v2026.12.2.2（`b7b2f2d`），Songloft v2.13.14（`a58fe65`）。
+- Docker Chrome 121 通过局域网 IP 和回环地址都复现了展开口令时的 `isIntercomCommand is not a function`。`340aca2` 加入了三个模板要调用的函数，但 `createState` 没有返回它们。类型检查能通过，因为 `usePageState` 返回的模板上下文未约束这些属性。
+- 把模板调用的函数加入 `createState` 的返回值。浏览器回归使用实际插件包点击展开，检查「发信息」「退出对讲」都无法删除，再删除一个自定义词并通过 `/voice-commands` 读回保存结果。
+- 实测：嵌入 Web 的同一 WASM 资源在旧包与修复包均返回 200 或 304，且两次运行都出现预加载告警。旧包展开失败，修复包渲染 23 组口令。两个地址的 Web 回退交互回归均通过，v2026.11.30.2 在局域网 Web 回退页也能正常展开。
+- Seen 1× (2026-12-02)。
+
 ### DLNA 自定义网段要贯通地址保存、发现和控制
 
 - 范围：[songloft-org/songloft-plugin-miot#154](https://github.com/songloft-org/songloft-plugin-miot/issues/154)，插件基线 `7c73627`。

@@ -10,6 +10,22 @@ Include rule, scope, full owner/repo#number, failure/fix commit SHAs, actual val
 
 ## Entries
 
+### Use plugin-view coordinates for vertical drags in embedded Lynx
+
+- In MIoT v2026.12.2.3 (`f997b5f`), the overflowing playlist fixture had lost its draggable scrollbar. Commit `68b915e` removed the old control during the Lynx migration. See [songloft-org/songloft#608](https://github.com/songloft-org/songloft/issues/608).
+- During restoration, DOM `clientY` worked in the standalone Web page. In the embedded player it included a 54px host toolbar offset, which Lynx had already subtracted from `boundingClientRect`. Clicking the top of the track took the 1,000-song fixture to a scroll offset of 6,296px.
+- Match coordinate spaces before calculating scroll offsets. On Web use Lynx's mouse `y` and view-relative touch coordinates. On Android normalize measurements against the plugin root. Exercise drag and track clicks in the embedded player and check the actual scroll offset, pagination requests, and scrollbar visibility after a short search. See `frontend/tests/fast_scroll.browser.cjs` and `frontend/tests/paging.browser.cjs`.
+- Docker Chromium 121 passed the standalone and embedded Web regressions against host `9fa3c23`. The Android 14 emulator loaded the same native bundle, reached song 1,000 and the footer by dragging, then returned to song 1 with a track tap.
+- Seen 1× (2026-12-03).
+
+### Expand conditionally rendered sections to verify Lynx template bindings
+
+- Scope is [songloft-org/songloft-plugin-miot#157](https://github.com/songloft-org/songloft-plugin-miot/issues/157), plugin v2026.12.2.2 (`b7b2f2d`) and Songloft v2.13.14 (`a58fe65`).
+- Docker Chrome 121 reproduced `isIntercomCommand is not a function` when expanding the command list on both LAN and loopback addresses. `340aca2` added three functions called by the template and omitted them from the `createState` return value. Type checking passed because the template context returned by `usePageState` leaves those properties untyped.
+- Return the functions called by the template from `createState`. The browser regression opens the section with the packaged plugin, checks that both default intercom phrases have no delete button, and deletes a custom phrase before reading back the result through `/voice-commands`.
+- In the embedded Web app, the same WASM asset returned 200 or 304 and the preload warning appeared with each package. The released package crashed on expand, and the fixed package displayed 23 command groups. The Web fallback interaction regression passed on both addresses. Plugin v2026.11.30.2 also expanded successfully in the fallback over LAN.
+- Seen 1× (2026-12-02).
+
 ### Apply custom DLNA subnets to saved addresses, discovery, and control
 
 - Scope is [songloft-org/songloft-plugin-miot#154](https://github.com/songloft-org/songloft-plugin-miot/issues/154), with plugin baseline `7c73627`.
