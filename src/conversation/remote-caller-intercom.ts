@@ -110,11 +110,14 @@ export class RemoteCallerIntercom {
     const trimmed = text.trim();
     if (!trimmed) return;
 
-    // 相邻轮询结果偶尔可能重复，避免把完全相同的识别文本拼接两次。
-    if (trimmed !== session.pendingText && !session.pendingText.endsWith(trimmed)) {
-      session.pendingText = session.pendingText
-        ? session.pendingText + (/[，。！？；：、,.!?;:]$/.test(session.pendingText) ? '' : ' ') + trimmed
-        : trimmed;
+    // 兼容识别服务返回“累计文本”或“分段文本”两种形式。
+    // 累计文本以当前缓冲区开头时直接更新；旧片段则忽略；独立片段直接拼接（中文无需插入空格）。
+    if (!session.pendingText) {
+      session.pendingText = trimmed;
+    } else if (trimmed.startsWith(session.pendingText)) {
+      session.pendingText = trimmed;
+    } else if (!session.pendingText.startsWith(trimmed) && !session.pendingText.endsWith(trimmed)) {
+      session.pendingText += trimmed;
     }
     session.pendingId = message.message?.request_id || session.pendingId ||
       key + ':' + String(message.message?.timestamp_ms || session.lastMessageAt);
