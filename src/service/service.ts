@@ -421,8 +421,8 @@ export class MinaService {
     if (!client) return null;
     try {
       // TrackFerry 的 Quiet() 优先使用缓存音量，不为了一次网络读数延迟首个静音指令。
-      const devices = await this.accountManager.getDevices(accountId);
-      const cachedVolume = devices.find(device => device.device_id === deviceId)?.volume ?? -1;
+      const account = await this.accountManager.getAccount(accountId);
+      const cachedVolume = account?.devices.find(device => device.device_id === deviceId)?.volume ?? -1;
       let originalVolume = cachedVolume;
       let volumeMutePromise: Promise<boolean>;
 
