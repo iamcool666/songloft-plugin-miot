@@ -19,7 +19,7 @@ test('TrackFerry MIoT hush model map keeps the model-specific pause actions', ()
   assert.deepEqual(getSpeakerHushSpec('X08A'), {
     muteSiid: 2, mutePiid: 2, pauseSiid: 4, pauseAiid: 2,
   });
-  for (const model of ['S12', 'LX01', 'L7A']) {
+  for (const model of ['S12', 'S12A', 'LX01', 'L7A']) {
     assert.deepEqual(getSpeakerHushSpec(model), {
       muteSiid: 2, mutePiid: 2, pauseSiid: 4, pauseAiid: 1,
     }, model);
@@ -32,4 +32,5 @@ test('LX06 and unknown models use volume-only hush', () => {
   assert.equal(getSpeakerHushSpec('unknown-model'), null);
   assert.equal(usesVolumeOnlyHush('unknown-model'), true);
   assert.equal(usesVolumeOnlyHush('s12'), false);
+  assert.equal(usesVolumeOnlyHush('s12a'), false);
 });
