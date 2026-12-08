@@ -102,6 +102,7 @@ export function registerConfigHandlers(
         data: {
           server_host: config.server_host,
           conversation_monitor_enabled: config.conversation_monitor_enabled,
+          speaker_hush_enabled: config.speaker_hush_enabled === true,
           voice_command_enabled: config.voice_command_enabled,
           voice_memory_enabled: config.voice_memory_enabled,
           voice_memory_max_records: config.voice_memory_max_records,
@@ -171,6 +172,15 @@ export function registerConfigHandlers(
           400,
         );
       }
+      if (
+        body.speaker_hush_enabled !== undefined &&
+        typeof body.speaker_hush_enabled !== 'boolean'
+      ) {
+        return jsonResponse(
+          { success: false, error: 'speaker_hush_enabled must be boolean' },
+          400,
+        );
+      }
       const config = await configManager.getConfig();
       let memoryMaxChanged = false;
 
@@ -203,6 +213,11 @@ export function registerConfigHandlers(
         const enabled = !!body.conversation_monitor_enabled;
         config.conversation_monitor_enabled = enabled;
         monitorAction = enabled ? 'start' : 'stop';
+      }
+
+      // 更新压制小爱模式（独立开关，默认关闭）
+      if (body.speaker_hush_enabled !== undefined) {
+        config.speaker_hush_enabled = body.speaker_hush_enabled;
       }
 
       // 更新 voice_command_enabled

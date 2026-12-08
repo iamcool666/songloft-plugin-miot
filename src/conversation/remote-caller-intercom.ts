@@ -1,6 +1,7 @@
 import type { ConversationMessage } from '../types';
 import { conversationQuery } from './query';
 import type { ConfigManager } from '../config/manager';
+import type { SpeakerState } from '../miio/speaker-hush';
 
 const CALLER_ENTRY = 'remote-caller';
 const MESSAGE_ACTION = 'miot.intercom.message';
@@ -19,6 +20,11 @@ interface IntercomSession {
   pendingText: string;
   pendingId: string;
   pendingTimestamp: number;
+  /** 当前语音片段开始时的静音读取/设置任务。 */
+  speakerMutePromise: Promise<SpeakerState | null> | null;
+  speakerHushEnabled: boolean;
+  /** 串行化静音与恢复，避免相邻语音轮次互相覆盖。 */
+  speakerQueue: Promise<void>;
 }
 
 function normalizeCommand(text: string): string {
@@ -40,6 +46,8 @@ export class RemoteCallerIntercom {
   constructor(
     private config: ConfigManager,
     private speak: (accountId: string, deviceId: string, text: string) => Promise<unknown>,
+    private muteSpeaker: (accountId: string, deviceId: string) => Promise<SpeakerState | null>,
+    private restoreSpeaker: (accountId: string, deviceId: string, original: SpeakerState) => Promise<boolean>,
   ) {}
 
   async handle(message: ConversationMessage): Promise<boolean> {
@@ -47,6 +55,9 @@ export class RemoteCallerIntercom {
     const command = normalizeCommand(text);
     const key = sessionKey(message.account_id, message.device_id);
     const session = this.sessions.get(key);
+    const pluginConfig = await this.config.getConfig();
+    const speakerHushEnabled = pluginConfig.speaker_hush_enabled === true;
+    if (session) session.speakerHushEnabled = speakerHushEnabled;
     const voiceCommands = await this.config.getVoiceCommands();
     const matches = (type: string) => voiceCommands.some(item =>
       item.type === type && item.enabled !== false &&
@@ -65,6 +76,9 @@ export class RemoteCallerIntercom {
           pendingText: '',
           pendingId: '',
           pendingTimestamp: 0,
+          speakerMutePromise: null,
+          speakerHushEnabled,
+          speakerQueue: Promise.resolve(),
         };
         this.sessions.set(key, next);
         await this.sendMode(next, true, 'voice');
@@ -94,6 +108,19 @@ export class RemoteCallerIntercom {
   private bufferMessage(key: string, session: IntercomSession, message: ConversationMessage, text: string): void {
     const trimmed = text.trim();
     if (!trimmed) return;
+
+    // 首个识别片段到达时读取原始静音状态并静音扬声器。
+    // MIoT 当前没有可靠的 ASR 开始事件，因此这里是识别文本到达后的最早触发点。
+    if (session.speakerHushEnabled && !session.speakerMutePromise) {
+      const mutePromise = session.speakerQueue
+        .then(() => this.muteSpeaker(session.accountId, session.deviceId))
+        .catch(error => {
+          songloft.log.warn('[RemoteCallerIntercom] speaker mute task failed device=' + session.deviceId + ': ' + String(error));
+          return null;
+        });
+      session.speakerMutePromise = mutePromise;
+      session.speakerQueue = mutePromise.then(() => undefined, () => undefined);
+    }
 
     // 兼容识别服务返回“累计文本”或“分段文本”两种形式。
     // 累计文本以当前缓冲区开头时直接更新；旧片段则忽略；独立片段直接拼接（中文无需插入空格）。
@@ -133,11 +160,41 @@ export class RemoteCallerIntercom {
     session.pendingId = '';
     session.pendingTimestamp = 0;
 
-    try {
-      await songloft.comm.send(CALLER_ENTRY, MESSAGE_ACTION, payload);
-    } catch (error) {
-      songloft.log.error('[RemoteCallerIntercom] message delivery failed device=' + session.deviceId + ': ' + String(error));
-    }
+    const mutePromise = session.speakerMutePromise;
+    session.speakerMutePromise = null;
+    const restorePromise = mutePromise
+      ? this.restoreSpeakerAfterCapture(session, mutePromise)
+      : Promise.resolve();
+
+    // 消息发送与扬声器恢复同时启动；两项任务各自处理失败，互不阻塞。
+    const sendPromise = (async () => {
+      try {
+        await songloft.comm.send(CALLER_ENTRY, MESSAGE_ACTION, payload);
+      } catch (error) {
+        songloft.log.error('[RemoteCallerIntercom] message delivery failed device=' + session.deviceId + ': ' + String(error));
+      }
+    })();
+    await Promise.allSettled([sendPromise, restorePromise]);
+  }
+
+  private restoreSpeakerAfterCapture(
+    session: IntercomSession,
+    mutePromise: Promise<SpeakerState | null>,
+  ): Promise<void> {
+    const restorePromise = mutePromise.then(async originalMuted => {
+      if (originalMuted === null) {
+        songloft.log.warn('[RemoteCallerIntercom] speaker original mute state unavailable; skip restore device=' + session.deviceId);
+        return;
+      }
+      const ok = await this.restoreSpeaker(session.accountId, session.deviceId, originalMuted);
+      if (!ok) {
+        songloft.log.warn('[RemoteCallerIntercom] speaker mute restore failed device=' + session.deviceId);
+      }
+    }).catch(error => {
+      songloft.log.warn('[RemoteCallerIntercom] speaker restore task failed device=' + session.deviceId + ': ' + String(error));
+    });
+    session.speakerQueue = restorePromise.then(() => undefined, () => undefined);
+    return restorePromise;
   }
 
   private armTimeout(key: string, session: IntercomSession): void {
@@ -184,6 +241,11 @@ export class RemoteCallerIntercom {
     for (const session of this.sessions.values()) {
       if (session.timer) clearTimeout(session.timer);
       if (session.flushTimer) clearTimeout(session.flushTimer);
+      if (session.speakerMutePromise) {
+        const mutePromise = session.speakerMutePromise;
+        session.speakerMutePromise = null;
+        void this.restoreSpeakerAfterCapture(session, mutePromise);
+      }
     }
     this.sessions.clear();
   }

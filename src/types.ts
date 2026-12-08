@@ -171,6 +171,7 @@ export interface PluginConfig {
   server_host: string;
   timezone: string;
   conversation_monitor_enabled: boolean;
+  speaker_hush_enabled?: boolean; // 压制小爱模式，默认关闭
   voice_command_enabled: boolean;
   voice_memory_enabled: boolean;
   voice_memory_max_records: number;

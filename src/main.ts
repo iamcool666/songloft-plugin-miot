@@ -193,6 +193,8 @@ async function onInit(): Promise<void> {
     voiceEngine,
     aiChat,
     playback,
+    (accountId, deviceId) => minaService.muteSpeakerForVoiceRecognition(accountId, deviceId),
+    (accountId, deviceId, originalState) => minaService.restoreSpeakerAfterVoiceRecognition(accountId, deviceId, originalState),
   );
 
   const executor = new TaskExecutor(
@@ -309,8 +311,11 @@ async function onInit(): Promise<void> {
   }, 100);
 
   // Miot 后台接管对讲模式；普通语音消息仍交给 VoiceDispatcher。
-  remoteCallerIntercom = new RemoteCallerIntercom(configManager, (accountId, deviceId, text) =>
-    minaService.textToSpeech(accountId, deviceId, text),
+  remoteCallerIntercom = new RemoteCallerIntercom(
+    configManager,
+    (accountId, deviceId, text) => minaService.textToSpeech(accountId, deviceId, text),
+    (accountId, deviceId) => minaService.muteSpeakerForVoiceRecognition(accountId, deviceId),
+    (accountId, deviceId, originalState) => minaService.restoreSpeakerAfterVoiceRecognition(accountId, deviceId, originalState),
   );
   conversationMonitor.registerCallback('voice_engine', async (msg) => {
     if (await remoteCallerIntercom.handle(msg)) return;

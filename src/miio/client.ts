@@ -5,6 +5,7 @@
 import { ungzip } from 'pako';
 import { httpFetch } from '../utils/http';
 import type { XiaomiTokenInfo } from '../types';
+import { getSpeakerHushSpec } from './speaker-hush';
 import {
   MIIO_API_BASE_URL,
   MIIO_USER_AGENT,
@@ -56,6 +57,63 @@ export class MiIOClient {
     } else {
       songloft.log.warn(`[MiIOClient] TTS command non-zero code=${innerCode} did=${did} result=${summarizeForLog(result)}`);
     }
+    return ok;
+  }
+
+  /**
+   * 读取音箱扬声器静音属性（speaker 服务 SIID=2，mute PIID=2）。
+   * 注意：这里只访问扬声器，不操作 microphone 服务。
+   */
+  async getSpeakerMute(did: string): Promise<boolean | null> {
+    if (!did) return null;
+    const result = await this.miioRequest('/miotspec/prop/get', {
+      params: [{ did, siid: 2, piid: 2 }],
+    });
+    const property = Array.isArray(result)
+      ? result.find((item: any) => item && Number(item.siid) === 2 && Number(item.piid) === 2) || result[0]
+      : result as any;
+    if (!property || typeof property !== 'object' || Number(property.code) !== 0) {
+      songloft.log.warn('[MiIOClient] getSpeakerMute failed did=' + did);
+      return null;
+    }
+    const value = property.value;
+    if (typeof value === 'boolean') return value;
+    if (value === 0 || value === 1) return value === 1;
+    songloft.log.warn('[MiIOClient] getSpeakerMute returned invalid value did=' + did);
+    return null;
+  }
+
+  /**
+   * 设置扬声器静音属性（speaker 服务 SIID=2，mute PIID=2）。
+   */
+  async setSpeakerMute(did: string, muted: boolean): Promise<boolean> {
+    if (!did) return false;
+    const result = await this.miioRequest('/miotspec/prop/set', {
+      params: [{ did, siid: 2, piid: 2, value: muted }],
+    });
+    if (Array.isArray(result)) {
+      const property = result.find((item: any) => item && Number(item.siid) === 2 && Number(item.piid) === 2) || result[0];
+      const ok = !!property && typeof property === 'object' && (Number(property.code) === 0 || Number(property.code) === 1);
+      if (!ok) songloft.log.warn('[MiIOClient] setSpeakerMute failed did=' + did + ' muted=' + muted);
+      return ok;
+    }
+    const ok = !!result && typeof result === 'object' && (Number((result as any).code) === 0 || Number((result as any).code) === 1);
+    if (!ok) songloft.log.warn('[MiIOClient] setSpeakerMute failed did=' + did + ' muted=' + muted);
+    return ok;
+  }
+
+  /** 按音箱硬件型号调用对应的 MIoT 播放器暂停动作。 */
+  async pauseSpeakerForIntercom(did: string, hardware: string): Promise<boolean> {
+    if (!did) return false;
+    const spec = getSpeakerHushSpec(hardware);
+    if (!spec) return false;
+    const result = await this.miotAction(did, spec.pauseSiid, spec.pauseAiid, []);
+    if (result === null) return false;
+    const code = result && typeof result === 'object' && 'code' in result
+      ? Number((result as Record<string, unknown>).code)
+      : 0;
+    const ok = code === 0 || code === 1;
+    if (!ok) songloft.log.warn('[MiIOClient] pauseSpeakerForIntercom failed did=' + did + ' hardware=' + hardware + ' siid=' + spec.pauseSiid + ' aiid=' + spec.pauseAiid + ' code=' + code);
     return ok;
   }
 

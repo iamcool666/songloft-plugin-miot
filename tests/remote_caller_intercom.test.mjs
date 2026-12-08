@@ -5,9 +5,14 @@ import { loader } from './chat_loader.mjs';
 const load = loader();
 const { RemoteCallerIntercom } = load('../src/conversation/remote-caller-intercom.ts');
 
-function createHarness(t) {
+function createHarness(t, { speakerHushEnabled = true } = {}) {
   const sent = [];
   const spoken = [];
+  const speakerEvents = [];
+  let holdMessageSend = false;
+  let releaseMessageSend;
+  let messageSendStartedResolve;
+  const messageSendStarted = new Promise(resolve => { messageSendStartedResolve = resolve; });
   const timers = new Map();
   const original = {
     songloft: globalThis.songloft,
@@ -21,6 +26,10 @@ function createHarness(t) {
     comm: {
       send: async (to, action, payload) => {
         sent.push({ to, action, payload });
+        if (action === 'miot.intercom.message' && holdMessageSend) {
+          messageSendStartedResolve();
+          await new Promise(resolve => { releaseMessageSend = resolve; });
+        }
       },
     },
     log: { info() {}, warn() {}, error() {} },
@@ -37,8 +46,10 @@ function createHarness(t) {
     { type: 'remote_caller_intercom_exit', keywords: ['退出对讲', '结束呼唤'], enabled: true },
   ];
   const intercom = new RemoteCallerIntercom(
-    { getVoiceCommands: async () => commands },
+    { getVoiceCommands: async () => commands, getConfig: async () => ({ speaker_hush_enabled: speakerHushEnabled }) },
     async (_account, _device, text) => { spoken.push(text); },
+    async () => { speakerEvents.push('mute'); return { muted: false, volume: 35, muteManaged: true }; },
+    async (_account, _device, original) => { speakerEvents.push('restore:' + original.muted + ':' + original.volume); return true; },
   );
   const message = text => ({
     account_id: 'account-1',
@@ -51,7 +62,12 @@ function createHarness(t) {
     },
   });
 
-  return { intercom, sent, spoken, timers, message, commands };
+  return {
+    intercom, sent, spoken, speakerEvents, timers, message, commands,
+    holdMessageSend: () => { holdMessageSend = true; },
+    messageSendStarted,
+    releaseMessageSend: () => releaseMessageSend?.(),
+  };
 }
 
 async function settle() {
@@ -82,6 +98,42 @@ test('speech fragments are merged and sent after three seconds of silence', asyn
   const messages = h.sent.filter(item => item.action === 'miot.intercom.message');
   assert.equal(messages.length, 1);
   assert.equal(messages[0].payload.text, '我今天想吃火锅');
+  h.intercom.close();
+});
+
+test('speaker is muted for a speech burst and restored while the message is being sent', async t => {
+  const h = createHarness(t);
+  await h.intercom.handle(h.message('发信息'));
+  await h.intercom.handle(h.message('请帮我开灯'));
+
+  const flush = [...h.timers.values()].find(timer => timer.ms === 3_000);
+  assert.ok(flush);
+  h.holdMessageSend();
+  flush.fn();
+  await h.messageSendStarted;
+  await settle();
+
+  // 消息发送仍被人为挂起时，扬声器恢复已经启动并完成。
+  assert.deepEqual(h.speakerEvents, ['mute', 'restore:false:35']);
+  h.releaseMessageSend();
+  await settle();
+  assert.equal(h.sent.some(item => item.action === 'miot.intercom.message'), true);
+  h.intercom.close();
+});
+
+
+test('speaker hush stays disabled when the setting is off', async t => {
+  const h = createHarness(t, { speakerHushEnabled: false });
+  await h.intercom.handle(h.message('发信息'));
+  await h.intercom.handle(h.message('请帮我开灯'));
+
+  const flush = [...h.timers.values()].find(timer => timer.ms === 3_000);
+  assert.ok(flush);
+  flush.fn();
+  await settle();
+
+  assert.deepEqual(h.speakerEvents, []);
+  assert.equal(h.sent.some(item => item.action === 'miot.intercom.message'), true);
   h.intercom.close();
 });
 

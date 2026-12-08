@@ -28,7 +28,7 @@ import type { MemoryRecord } from '../memory';
 import type { OnlineSearchResult } from '../voicecmd/online_searcher';
 import type { ConversationMessage, VoiceCommand, PlayMode, AIAnalysisResult, SearchPriority } from '../types';
 import { getDefaultVoiceCommands, isIntercomCommandType } from '../voicecmd/defaults';
-import { conversationQuery, traceConversation } from '../conversation/query';
+import { conversationQuery, hasExplicitMusicRequest, traceConversation } from '../conversation/query';
 export { getDefaultVoiceCommands } from '../voicecmd/defaults';
 
 // ===== 类型定义 =====
@@ -776,6 +776,22 @@ export class MusicCommandService {
   }
 
   /** 真实语音与规则测试共用匹配；内置停止仅在所有已启用口令都未命中时兜底。 */
+  /**
+   * 在语音路由开始前判断是否属于点歌/搜歌请求。
+   * 除明确的“播放/点播/想听”表达外，也识别用户自定义的 play_song、play_artist、play_playlist 口令，
+   * 避免短口令（例如直接说歌手名）漏掉 TrackFerry 式的提前静音。
+   */
+  async shouldHushForVoiceRecognition(query: string): Promise<boolean> {
+    if (hasExplicitMusicRequest(query)) return true;
+    try {
+      const matched = await this.matchRuleCommand(query);
+      return !!matched && SEARCH_COMMAND_TYPES.has(matched.command.type);
+    } catch (error) {
+      songloft.log.warn('[MusicCommandService] voice hush intent check failed: ' + String(error));
+      return false;
+    }
+  }
+
   private async matchRuleCommand(query: string): Promise<MatchResult | null> {
     return await this.matchCommand(query) ?? this.matchBuiltinStopCommand(query);
   }

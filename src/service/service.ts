@@ -8,6 +8,9 @@ import { AccountManager } from '../account/manager';
 import { ConfigManager } from '../config/manager';
 import { MinaAuth } from '../mina/auth';
 import { MinaHTTPClient } from '../mina/client';
+import { MiIOClient } from '../miio/client';
+import { getSpeakerHushSpec } from '../miio/speaker-hush';
+import type { SpeakerState } from '../miio/speaker-hush';
 import type { PlayMetadata, StatusQueryOptions } from '../mina/client';
 import { getTTSCommand, XIAOMI_IO_SID, LoginState } from '../mina/constants';
 import type { DeviceConfig, DeviceTargetRef, MinaDevice } from '../types';
@@ -404,6 +407,125 @@ export class MinaService {
       songloft.log.warn('[MinaService] Failed to save synced volume to config: ' + String(e));
     }
     return volume;
+  }
+
+  // ===== 语音识别静音控制（对讲与点歌共用） =====
+
+  /**
+   * 识别期间暂时压低音箱输出，借鉴 TrackFerry：
+   * 所有型号先尝试音量归零；支持 MIoT hush 的型号再并行执行 mute + 型号专属 pause。
+   * LX06 等型号只走音量方案，避免解除 MIoT mute 时丢失正在播放的流。
+   */
+  async muteSpeakerForVoiceRecognition(accountId: string, deviceId: string): Promise<SpeakerState | null> {
+    const client = this.getClient(accountId);
+    if (!client) return null;
+    try {
+      // TrackFerry 的 Quiet() 优先使用缓存音量，不为了一次网络读数延迟首个静音指令。
+      const account = await this.accountManager.getAccount(accountId);
+      const cachedVolume = account?.devices.find(device => device.device_id === deviceId)?.volume ?? -1;
+      let originalVolume = cachedVolume;
+      let volumeMutePromise: Promise<boolean>;
+
+      if (cachedVolume > 0) {
+        // 缓存可用时第一时间下发；型号/DID 查询放到后面并行，不能挡住首个静音指令。
+        volumeMutePromise = client.setVolume(deviceId, 0);
+      } else {
+        originalVolume = await this.getVolume(accountId, deviceId);
+        if (originalVolume <= 0) {
+          songloft.log.warn('[MinaService] voice hush cannot determine original volume device=' + deviceId);
+          return null;
+        }
+        volumeMutePromise = client.setVolume(deviceId, 0);
+      }
+
+      const identityPromise = this.getDeviceIdentity(client, deviceId);
+      const identity = await identityPromise;
+      const spec = getSpeakerHushSpec(identity.hardware);
+      // 强力 MIoT 通道与首个音量指令并行准备，不让 token 刷新挡住音量归零。
+      const miotReadyPromise = spec && identity.miotDID
+        ? this.ensureXiaomiIOToken(accountId, client)
+        : Promise.resolve(false);
+      const [volumeOk, miotReady] = await Promise.all([volumeMutePromise, miotReadyPromise]);
+      if (!volumeOk) {
+        songloft.log.warn('[MinaService] voice hush volume-to-zero failed device=' + deviceId);
+        return null;
+      }
+
+      const miio = miotReady ? new MiIOClient(client.getTokenInfo()) : null;
+      const readMutedPromise = miio && identity.miotDID
+        ? miio.getSpeakerMute(identity.miotDID)
+        : Promise.resolve(null);
+      const readMuted = await readMutedPromise;
+      const originalMuted = readMuted === true;
+      const muteManaged = readMuted !== null;
+
+      if (originalMuted) {
+        await client.setVolume(deviceId, originalVolume).catch(() => false);
+        songloft.log.info('[MinaService] voice hush skipped; speaker already muted device=' + deviceId);
+        return { muted: true, volume: originalVolume, muteManaged: true };
+      }
+
+      // TrackFerry deepen()：MIoT mute 与型号专属 pause 并行执行，音量归零不等待它们。
+      if (miotReady && miio && identity.miotDID && spec && muteManaged) {
+        const [muteOk, pauseOk] = await Promise.all([
+          miio.setSpeakerMute(identity.miotDID, true),
+          miio.pauseSpeakerForIntercom(identity.miotDID, identity.hardware),
+        ]);
+        if (!muteOk) songloft.log.warn('[MinaService] voice hush MIoT mute failed device=' + deviceId);
+        if (!pauseOk) songloft.log.warn('[MinaService] voice hush model pause failed device=' + deviceId + ' hardware=' + identity.hardware);
+      } else if (!spec) {
+        songloft.log.info('[MinaService] voice hush volume-only model=' + identity.hardware + ' device=' + deviceId);
+      }
+
+      songloft.log.info('[MinaService] voice hush active device=' + deviceId + ' hardware=' + identity.hardware + ' volume=' + originalVolume + ' deep=' + !!(miotReady && muteManaged));
+      return { muted: originalMuted, volume: originalVolume, muteManaged };
+    } catch (error) {
+      songloft.log.warn('[MinaService] voice hush failed device=' + deviceId + ': ' + String(error));
+      return null;
+    }
+  }
+
+  /** 恢复识别前的扬声器静音状态和音量；仅恢复本轮确实管理过的 MIoT mute。 */
+  async restoreSpeakerAfterVoiceRecognition(
+    accountId: string,
+    deviceId: string,
+    original: SpeakerState,
+  ): Promise<boolean> {
+    const client = this.getClient(accountId);
+    if (!client) return false;
+    try {
+      const identity = await this.getDeviceIdentity(client, deviceId);
+      const spec = getSpeakerHushSpec(identity.hardware);
+      let mutePromise: Promise<boolean> = Promise.resolve(true);
+      if (original.muteManaged && spec && identity.miotDID) {
+        if (await this.ensureXiaomiIOToken(accountId, client)) {
+          const miio = new MiIOClient(client.getTokenInfo());
+          mutePromise = miio.setSpeakerMute(identity.miotDID, original.muted);
+        } else {
+          mutePromise = Promise.resolve(false);
+        }
+      }
+      const [muteOk, volumeOk] = await Promise.all([
+        mutePromise,
+        this.setVolume(accountId, deviceId, original.volume),
+      ]);
+      const ok = muteOk && volumeOk;
+      songloft.log.info('[MinaService] voice hush restored device=' + deviceId +
+        ' muted=' + original.muted + ' volume=' + original.volume + ' mute_managed=' + original.muteManaged + ' ok=' + ok);
+      return ok;
+    } catch (error) {
+      songloft.log.warn('[MinaService] voice hush restore failed device=' + deviceId + ': ' + String(error));
+      return false;
+    }
+  }
+
+  /** 兼容旧调用名：Remote Caller 对讲与歌曲识别共用同一套实现。 */
+  async muteSpeakerForIntercom(accountId: string, deviceId: string): Promise<SpeakerState | null> {
+    return this.muteSpeakerForVoiceRecognition(accountId, deviceId);
+  }
+
+  async restoreSpeakerMuteForIntercom(accountId: string, deviceId: string, original: SpeakerState): Promise<boolean> {
+    return this.restoreSpeakerAfterVoiceRecognition(accountId, deviceId, original);
   }
 
   // ===== TTS =====

@@ -3,6 +3,7 @@ import type { ConfigManager } from '../config/manager';
 import type { MusicCommandService } from '../music/service';
 import type { AIChatService } from '../chat/service';
 import type { PlaybackCoordinator } from '../playback/coordinator';
+import type { SpeakerState } from '../miio/speaker-hush';
 import { DEFAULT_CHAT_CONFIG, chatScope } from '../chat/types';
 import {
   conversationQuery,
@@ -14,7 +15,14 @@ export class VoiceDispatcher {
   private versions = new Map<string, number>();
   private seen = new Map<string, number>();
   private closed = false;
-  constructor(private config: ConfigManager, private music: MusicCommandService, private chat: AIChatService, private playback: PlaybackCoordinator) {
+  constructor(
+    private config: ConfigManager,
+    private music: MusicCommandService,
+    private chat: AIChatService,
+    private playback: PlaybackCoordinator,
+    private quietSpeaker?: (account: string, device: string) => Promise<SpeakerState | null>,
+    private restoreSpeaker?: (account: string, device: string, original: SpeakerState) => Promise<boolean>,
+  ) {
     playback.setOnDeviceControl?.((account, device) => this.invalidateDevice(account, device));
   }
   invalidateDevice(account: string, device: string): void {
@@ -46,6 +54,40 @@ export class VoiceDispatcher {
     void this.dispatch(message, text, current).catch(error => songloft.log.warn(`[VoiceDispatcher] failed=${String(error)}`));
   }
   private async dispatch(message: ConversationMessage, text: string, current: () => boolean): Promise<void> {
+    // 与 TrackFerry 一样，在点歌请求进入规则/AI 检索前先静音，避免识别等待期间小爱抢先播报。
+    // 非点歌口令不触发；Remote Caller 对讲已在上游拦截，不会重复静音。
+    let hushPromise: Promise<SpeakerState | null> | null = null;
+    const hushConfig = await this.config.getConfig().catch(() => null);
+    const hushEnabled = hushConfig?.speaker_hush_enabled === true;
+    const shouldHush = hushEnabled && this.quietSpeaker && await this.music.shouldHushForVoiceRecognition(text).catch(error => {
+      songloft.log.warn('[VoiceDispatcher] music intent check failed: ' + String(error));
+      return false;
+    });
+    if (shouldHush && this.quietSpeaker) {
+      // 与 TrackFerry Quiet() 一样：先启动静音任务，不等待设备 RPC 完成才开始分流/检索。
+      try {
+        hushPromise = this.quietSpeaker(message.account_id, message.device_id);
+      } catch (error) {
+        songloft.log.warn('[VoiceDispatcher] speaker hush start failed: ' + String(error));
+      }
+    }
+    try {
+      await this.dispatchCore(message, text, current);
+    } finally {
+      if (hushPromise && this.restoreSpeaker) {
+        try {
+          const original = await hushPromise;
+          if (original) {
+            await this.restoreSpeaker(message.account_id, message.device_id, original);
+          }
+        } catch (error) {
+          songloft.log.warn('[VoiceDispatcher] speaker restore failed: ' + String(error));
+        }
+      }
+    }
+  }
+
+  private async dispatchCore(message: ConversationMessage, text: string, current: () => boolean): Promise<void> {
     const account = message.account_id, device = message.device_id;
     const config = await this.config.getChatConfig().catch(error => {
       songloft.log.warn(`[VoiceDispatcher] chat_config_failed=${String(error)}`);

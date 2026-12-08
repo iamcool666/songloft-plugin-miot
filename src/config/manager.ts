@@ -76,6 +76,7 @@ function defaultPluginConfig(): PluginConfig {
     server_host: '',
     timezone: 'Asia/Shanghai',
     conversation_monitor_enabled: false,
+    speaker_hush_enabled: false,
     voice_command_enabled: false,
     voice_memory_enabled: true,
     voice_memory_max_records: DEFAULT_MEMORY_MAX_RECORDS,
