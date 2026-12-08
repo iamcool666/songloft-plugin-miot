@@ -33,6 +33,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: songloft-org/plugin-toolchain
+          ref: 91cc652346fad3b26c0f163a9d89d4b5c045a00f
           path: plugins/toolchain
           persist-credentials: false
 
