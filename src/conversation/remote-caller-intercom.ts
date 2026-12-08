@@ -9,6 +9,11 @@ const IDLE_TIMEOUT_MS = 60_000;
 /** 识别结果连续静默 3 秒后统一发送；退出对讲时会提前刷新缓冲区。 */
 const MESSAGE_QUIET_MS = 3_000;
 
+interface SpeakerState {
+  muted: boolean;
+  volume: number;
+}
+
 interface IntercomSession {
   accountId: string;
   deviceId: string;
@@ -20,7 +25,7 @@ interface IntercomSession {
   pendingId: string;
   pendingTimestamp: number;
   /** 当前语音片段开始时的静音读取/设置任务。 */
-  speakerMutePromise: Promise<boolean | null> | null;
+  speakerMutePromise: Promise<SpeakerState | null> | null;
   /** 串行化静音与恢复，避免相邻语音轮次互相覆盖。 */
   speakerQueue: Promise<void>;
 }
@@ -44,8 +49,8 @@ export class RemoteCallerIntercom {
   constructor(
     private config: ConfigManager,
     private speak: (accountId: string, deviceId: string, text: string) => Promise<unknown>,
-    private muteSpeaker: (accountId: string, deviceId: string) => Promise<boolean | null>,
-    private restoreSpeaker: (accountId: string, deviceId: string, originalMuted: boolean) => Promise<boolean>,
+    private muteSpeaker: (accountId: string, deviceId: string) => Promise<SpeakerState | null>,
+    private restoreSpeaker: (accountId: string, deviceId: string, original: SpeakerState) => Promise<boolean>,
   ) {}
 
   async handle(message: ConversationMessage): Promise<boolean> {
@@ -173,7 +178,7 @@ export class RemoteCallerIntercom {
 
   private restoreSpeakerAfterCapture(
     session: IntercomSession,
-    mutePromise: Promise<boolean | null>,
+    mutePromise: Promise<SpeakerState | null>,
   ): Promise<void> {
     const restorePromise = mutePromise.then(async originalMuted => {
       if (originalMuted === null) {
