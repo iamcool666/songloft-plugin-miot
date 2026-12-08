@@ -48,8 +48,8 @@ function createHarness(t) {
   const intercom = new RemoteCallerIntercom(
     { getVoiceCommands: async () => commands },
     async (_account, _device, text) => { spoken.push(text); },
-    async () => { speakerEvents.push('mute'); return false; },
-    async (_account, _device, originalMuted) => { speakerEvents.push('restore:' + originalMuted); return true; },
+    async () => { speakerEvents.push('mute'); return { muted: false, volume: 35 }; },
+    async (_account, _device, original) => { speakerEvents.push('restore:' + original.muted + ':' + original.volume); return true; },
   );
   const message = text => ({
     account_id: 'account-1',
@@ -114,7 +114,7 @@ test('speaker is muted for a speech burst and restored while the message is bein
   await settle();
 
   // 消息发送仍被人为挂起时，扬声器恢复已经启动并完成。
-  assert.deepEqual(h.speakerEvents, ['mute', 'restore:false']);
+  assert.deepEqual(h.speakerEvents, ['mute', 'restore:false:35']);
   h.releaseMessageSend();
   await settle();
   assert.equal(h.sent.some(item => item.action === 'miot.intercom.message'), true);
