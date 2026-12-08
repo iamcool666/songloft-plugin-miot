@@ -193,6 +193,8 @@ async function onInit(): Promise<void> {
     voiceEngine,
     aiChat,
     playback,
+    (accountId, deviceId) => minaService.muteSpeakerForVoiceRecognition(accountId, deviceId),
+    (accountId, deviceId, originalState) => minaService.restoreSpeakerAfterVoiceRecognition(accountId, deviceId, originalState),
   );
 
   const executor = new TaskExecutor(
@@ -312,8 +314,8 @@ async function onInit(): Promise<void> {
   remoteCallerIntercom = new RemoteCallerIntercom(
     configManager,
     (accountId, deviceId, text) => minaService.textToSpeech(accountId, deviceId, text),
-    (accountId, deviceId) => minaService.muteSpeakerForIntercom(accountId, deviceId),
-    (accountId, deviceId, originalState) => minaService.restoreSpeakerMuteForIntercom(accountId, deviceId, originalState),
+    (accountId, deviceId) => minaService.muteSpeakerForVoiceRecognition(accountId, deviceId),
+    (accountId, deviceId, originalState) => minaService.restoreSpeakerAfterVoiceRecognition(accountId, deviceId, originalState),
   );
   conversationMonitor.registerCallback('voice_engine', async (msg) => {
     if (await remoteCallerIntercom.handle(msg)) return;
