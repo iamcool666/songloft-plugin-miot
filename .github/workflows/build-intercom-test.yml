@@ -12,6 +12,17 @@ on:
       - 'frontend/**'
       - 'plugin.json'
       - '.github/workflows/build-intercom-test.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'frontend/**'
+      - 'plugin.json'
+      - '.github/workflows/build-intercom-test.yml'
   workflow_dispatch:
 
 permissions:
