@@ -57,7 +57,9 @@ export class VoiceDispatcher {
     // 与 TrackFerry 一样，在点歌请求进入规则/AI 检索前先静音，避免识别等待期间小爱抢先播报。
     // 非点歌口令不触发；Remote Caller 对讲已在上游拦截，不会重复静音。
     let original: SpeakerState | null = null;
-    const shouldHush = this.quietSpeaker && await this.music.shouldHushForVoiceRecognition(text).catch(error => {
+    const hushConfig = await this.config.getConfig().catch(() => null);
+    const hushEnabled = hushConfig?.speaker_hush_enabled === true;
+    const shouldHush = hushEnabled && this.quietSpeaker && await this.music.shouldHushForVoiceRecognition(text).catch(error => {
       songloft.log.warn('[VoiceDispatcher] music intent check failed: ' + String(error));
       return false;
     });
