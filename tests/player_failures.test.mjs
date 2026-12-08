@@ -54,7 +54,7 @@ const { MinaHTTPClient } = loadSource('../src/mina/client.ts', {
   '../utils/debug': { isDebugLog: () => false }, './constants': minaConstants, '../miio/client': {},
 });
 const { MinaService } = loadSource('../src/service/service.ts', {
-  '../mina/auth': {}, '../mina/constants': minaConstants, '../miio/client': {},
+  '../mina/auth': {}, '../mina/constants': minaConstants, '../miio/client': {}, '../miio/speaker-hush': loadSource('../src/miio/speaker-hush.ts', {}),
 });
 const players = loadSource('../src/player/manager.ts', {
   '../playback/device_state': deviceState,

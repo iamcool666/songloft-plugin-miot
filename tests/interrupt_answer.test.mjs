@@ -30,7 +30,7 @@ const { MinaHTTPClient } = loadSource('../src/mina/client.ts', {
   './constants': constants, '../miio/client': {},
 });
 const { MinaService } = loadSource('../src/service/service.ts', {
-  '../mina/auth': {}, '../mina/constants': constants, '../miio/client': {},
+  '../mina/auth': {}, '../mina/constants': constants, '../miio/client': {}, '../miio/speaker-hush': loadSource('../src/miio/speaker-hush.ts', {}),
 });
 const { PlaybackCoordinator } = loadSource('../src/playback/coordinator.ts', {
   '../chat/types': { chatScope: (account, device) => JSON.stringify([account, device]) },
