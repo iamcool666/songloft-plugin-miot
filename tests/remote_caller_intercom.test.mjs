@@ -9,7 +9,10 @@ function createHarness(t) {
   const sent = [];
   const spoken = [];
   const speakerEvents = [];
+  let holdMessageSend = false;
   let releaseMessageSend;
+  let messageSendStartedResolve;
+  const messageSendStarted = new Promise(resolve => { messageSendStartedResolve = resolve; });
   const timers = new Map();
   const original = {
     songloft: globalThis.songloft,
@@ -23,7 +26,10 @@ function createHarness(t) {
     comm: {
       send: async (to, action, payload) => {
         sent.push({ to, action, payload });
-        if (action === 'miot.intercom.message' && releaseMessageSend) await new Promise(resolve => { releaseMessageSend = resolve; });
+        if (action === 'miot.intercom.message' && holdMessageSend) {
+          messageSendStartedResolve();
+          await new Promise(resolve => { releaseMessageSend = resolve; });
+        }
       },
     },
     log: { info() {}, warn() {}, error() {} },
@@ -56,7 +62,12 @@ function createHarness(t) {
     },
   });
 
-  return { intercom, sent, spoken, speakerEvents, timers, message, commands };
+  return {
+    intercom, sent, spoken, speakerEvents, timers, message, commands,
+    holdMessageSend: () => { holdMessageSend = true; },
+    messageSendStarted,
+    releaseMessageSend: () => releaseMessageSend?.(),
+  };
 }
 
 async function settle() {
@@ -97,10 +108,15 @@ test('speaker is muted for a speech burst and restored while the message is bein
 
   const flush = [...h.timers.values()].find(timer => timer.ms === 3_000);
   assert.ok(flush);
+  h.holdMessageSend();
   flush.fn();
+  await h.messageSendStarted;
   await settle();
 
+  // 消息发送仍被人为挂起时，扬声器恢复已经启动并完成。
   assert.deepEqual(h.speakerEvents, ['mute', 'restore:false']);
+  h.releaseMessageSend();
+  await settle();
   assert.equal(h.sent.some(item => item.action === 'miot.intercom.message'), true);
   h.intercom.close();
 });
