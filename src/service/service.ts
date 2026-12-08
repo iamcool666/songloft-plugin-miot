@@ -8,6 +8,7 @@ import { AccountManager } from '../account/manager';
 import { ConfigManager } from '../config/manager';
 import { MinaAuth } from '../mina/auth';
 import { MinaHTTPClient } from '../mina/client';
+import { MiIOClient } from '../miio/client';
 import type { PlayMetadata, StatusQueryOptions } from '../mina/client';
 import { getTTSCommand, XIAOMI_IO_SID, LoginState } from '../mina/constants';
 import type { DeviceConfig, DeviceTargetRef, MinaDevice } from '../types';
@@ -404,6 +405,53 @@ export class MinaService {
       songloft.log.warn('[MinaService] Failed to save synced volume to config: ' + String(e));
     }
     return volume;
+  }
+
+  // ===== Remote Caller 对讲扬声器控制 =====
+
+  /**
+   * 保存扬声器原始静音状态并在需要时静音。
+   * 返回原始状态；null 表示无法确认或设置静音，调用方不得猜测恢复值。
+   */
+  async muteSpeakerForIntercom(accountId: string, deviceId: string): Promise<boolean | null> {
+    const client = this.getClient(accountId);
+    if (!client) return null;
+    try {
+      const identity = await this.getDeviceIdentity(client, deviceId);
+      if (!identity.miotDID || !(await this.ensureXiaomiIOToken(accountId, client))) {
+        songloft.log.warn('[MinaService] intercom speaker mute unavailable account=' + accountId + ' device=' + deviceId);
+        return null;
+      }
+      const miio = new MiIOClient(client.getTokenInfo());
+      const originalMuted = await miio.getSpeakerMute(identity.miotDID);
+      if (originalMuted === null) return null;
+      if (originalMuted) return true;
+      const ok = await miio.setSpeakerMute(identity.miotDID, true);
+      if (!ok) return null;
+      songloft.log.info('[MinaService] intercom speaker muted device=' + deviceId + ' original=false');
+      return false;
+    } catch (error) {
+      songloft.log.warn('[MinaService] intercom speaker mute failed device=' + deviceId + ': ' + String(error));
+      return null;
+    }
+  }
+
+  /** 恢复进入本轮识别前的扬声器静音状态，不触碰麦克风。 */
+  async restoreSpeakerMuteForIntercom(accountId: string, deviceId: string, originalMuted: boolean): Promise<boolean> {
+    const client = this.getClient(accountId);
+    if (!client) return false;
+    try {
+      const identity = await this.getDeviceIdentity(client, deviceId);
+      if (!identity.miotDID || !(await this.ensureXiaomiIOToken(accountId, client))) return false;
+      const ok = await new MiIOClient(client.getTokenInfo()).setSpeakerMute(identity.miotDID, originalMuted);
+      if (ok) {
+        songloft.log.info('[MinaService] intercom speaker mute restored device=' + deviceId + ' muted=' + originalMuted);
+      }
+      return ok;
+    } catch (error) {
+      songloft.log.warn('[MinaService] intercom speaker restore failed device=' + deviceId + ': ' + String(error));
+      return false;
+    }
   }
 
   // ===== TTS =====
