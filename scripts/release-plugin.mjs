@@ -60,6 +60,21 @@ const execute = (command, args, cwd, capture = true) => execFileSync(command, ar
 function readJSON(path) { return JSON.parse(readFileSync(path, 'utf8')); }
 function writeJSON(path, value) { writeFileSync(path, JSON.stringify(value, null, 2) + '\n'); }
 
+// The release validates historical source snapshots. Keep fork-owned test harness
+// fixes in the current main branch without changing the historical plugin runtime.
+function copyReleaseTestHarness(root, snapshot) {
+  for (const file of [
+    'tests/chat_fixture.mjs',
+    'tests/chat.test.mjs',
+    'tests/chat_scenarios.test.mjs',
+    'tests/voice_takeover.test.mjs',
+    'tests/interrupt_answer.test.mjs',
+    'tests/mina_status.test.mjs',
+    'tests/player_failures.test.mjs',
+    'tests/player_transition.test.mjs',
+  ]) copyFileSync(join(root, file), join(snapshot, file));
+}
+
 export function releasePending({ root, repository, toolchain, now = () => new Date(), run = execute, build } = {}) {
   const git = (...args) => run('git', args, root);
   const gh = (...args) => run('gh', args, root);
@@ -109,6 +124,7 @@ export function releasePending({ root, repository, toolchain, now = () => new Da
         // Test the current fork release pipeline against every source snapshot; release tooling is fork-owned.
         copyFileSync(join(root, 'scripts/release-plugin.mjs'), join(snapshot, 'scripts/release-plugin.mjs'));
         copyFileSync(join(root, 'tests/release_pipeline.test.mjs'), join(snapshot, 'tests/release_pipeline.test.mjs'));
+        copyReleaseTestHarness(root, snapshot);
         const testFiles = run('git', ['ls-files', 'tests/*.test.mjs'], snapshot).split('\n').filter(Boolean);
         run('node', ['--experimental-strip-types', '--test', ...testFiles], snapshot, false);
         run('npm', ['test', '--prefix', 'frontend'], snapshot, false);
@@ -197,6 +213,7 @@ export function releasePending({ root, repository, toolchain, now = () => new Da
         // Keep fork-owned release tests current when building older upstream source snapshots.
         copyFileSync(join(root, 'scripts/release-plugin.mjs'), join(snapshot, 'scripts/release-plugin.mjs'));
         copyFileSync(join(root, 'tests/release_pipeline.test.mjs'), join(snapshot, 'tests/release_pipeline.test.mjs'));
+        copyReleaseTestHarness(root, snapshot);
         const testFiles = run('git', ['ls-files', 'tests/*.test.mjs'], snapshot).split('\n').filter(Boolean);
         run('node', ['--experimental-strip-types', '--test', ...testFiles], snapshot, false);
         run('npm', ['test', '--prefix', 'frontend'], snapshot, false);
