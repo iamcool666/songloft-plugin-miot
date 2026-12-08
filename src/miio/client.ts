@@ -92,12 +92,25 @@ export class MiIOClient {
     });
     if (Array.isArray(result)) {
       const property = result.find((item: any) => item && Number(item.siid) === 2 && Number(item.piid) === 2) || result[0];
-      const ok = !!property && typeof property === 'object' && Number(property.code) === 0;
+      const ok = !!property && typeof property === 'object' && (Number(property.code) === 0 || Number(property.code) === 1);
       if (!ok) songloft.log.warn('[MiIOClient] setSpeakerMute failed did=' + did + ' muted=' + muted);
       return ok;
     }
-    const ok = !!result && typeof result === 'object' && Number((result as any).code) === 0;
+    const ok = !!result && typeof result === 'object' && (Number((result as any).code) === 0 || Number((result as any).code) === 1);
     if (!ok) songloft.log.warn('[MiIOClient] setSpeakerMute failed did=' + did + ' muted=' + muted);
+    return ok;
+  }
+
+  /** S12A：扬声器播放服务 SIID=4、暂停动作 AIID=1。 */
+  async pauseSpeakerForIntercom(did: string): Promise<boolean> {
+    if (!did) return false;
+    const result = await this.miotAction(did, 4, 1, []);
+    if (result === null) return false;
+    const code = result && typeof result === 'object' && 'code' in result
+      ? Number((result as Record<string, unknown>).code)
+      : 0;
+    const ok = code === 0 || code === 1;
+    if (!ok) songloft.log.warn('[MiIOClient] pauseSpeakerForIntercom failed did=' + did + ' code=' + code);
     return ok;
   }
 
