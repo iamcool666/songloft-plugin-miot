@@ -9,6 +9,8 @@ import { ConfigManager } from '../config/manager';
 import { MinaAuth } from '../mina/auth';
 import { MinaHTTPClient } from '../mina/client';
 import { MiIOClient } from '../miio/client';
+import { getSpeakerHushSpec } from '../miio/speaker-hush';
+import type { SpeakerState } from '../miio/speaker-hush';
 import type { PlayMetadata, StatusQueryOptions } from '../mina/client';
 import { getTTSCommand, XIAOMI_IO_SID, LoginState } from '../mina/constants';
 import type { DeviceConfig, DeviceTargetRef, MinaDevice } from '../types';
@@ -407,78 +409,108 @@ export class MinaService {
     return volume;
   }
 
-  // ===== Remote Caller 对讲扬声器控制 =====
+  // ===== 语音识别静音控制（对讲与点歌共用） =====
 
-  /** 保存本轮原始音量和静音状态；静音、音量归零、暂停动作借鉴 TrackFerry。 */
-  async muteSpeakerForIntercom(accountId: string, deviceId: string): Promise<{ muted: boolean; volume: number } | null> {
+  /**
+   * 识别期间暂时压低音箱输出，借鉴 TrackFerry：
+   * 所有型号先尝试音量归零；支持 MIoT hush 的型号再并行执行 mute + 型号专属 pause。
+   * LX06 等型号只走音量方案，避免解除 MIoT mute 时丢失正在播放的流。
+   */
+  async muteSpeakerForVoiceRecognition(accountId: string, deviceId: string): Promise<SpeakerState | null> {
     const client = this.getClient(accountId);
     if (!client) return null;
     try {
       const identity = await this.getDeviceIdentity(client, deviceId);
-      if (!identity.miotDID || !(await this.ensureXiaomiIOToken(accountId, client))) {
-        songloft.log.warn('[MinaService] intercom speaker mute unavailable account=' + accountId + ' device=' + deviceId);
+      const originalVolume = await this.getVolume(accountId, deviceId);
+      if (originalVolume < 0) {
+        songloft.log.warn('[MinaService] voice hush cannot read original volume device=' + deviceId);
         return null;
-      }
-      const miio = new MiIOClient(client.getTokenInfo());
-      const [originalMuted, originalVolume] = await Promise.all([
-        miio.getSpeakerMute(identity.miotDID),
-        this.getVolume(accountId, deviceId),
-      ]);
-      if (originalMuted === null || originalVolume < 0) {
-        songloft.log.warn('[MinaService] intercom cannot read original speaker state device=' + deviceId);
-        return null;
-      }
-      if (originalMuted) {
-        songloft.log.info('[MinaService] intercom speaker already muted device=' + deviceId);
-        return { muted: true, volume: originalVolume };
       }
 
-      // 三项控制并行发起：音量归零兜底普通播报，MIoT mute 阻止扬声器输出，
-      // S12A 专用 pause 动作终止当前播放器输出。绝不操作麦克风。
-      const [muteOk, volumeOk, pauseOk] = await Promise.all([
-        miio.setSpeakerMute(identity.miotDID, true),
-        this.setVolume(accountId, deviceId, 0),
-        miio.pauseSpeakerForIntercom(identity.miotDID),
-      ]);
-      if (!muteOk) {
-        if (volumeOk) await this.setVolume(accountId, deviceId, originalVolume);
-        songloft.log.warn('[MinaService] intercom MIoT speaker mute failed device=' + deviceId);
+      const spec = getSpeakerHushSpec(identity.hardware);
+      const miotReady = !!spec && !!identity.miotDID && await this.ensureXiaomiIOToken(accountId, client);
+      const miio = miotReady ? new MiIOClient(client.getTokenInfo()) : null;
+      let originalMuted = false;
+      let muteManaged = false;
+
+      if (miotReady && miio && identity.miotDID) {
+        const readMuted = await miio.getSpeakerMute(identity.miotDID);
+        if (readMuted !== null) {
+          originalMuted = readMuted;
+          muteManaged = true;
+        } else {
+          songloft.log.warn('[MinaService] voice hush mute state unavailable; using volume-only fallback device=' + deviceId);
+        }
+      }
+
+      if (muteManaged && originalMuted) {
+        songloft.log.info('[MinaService] voice hush skipped; speaker already muted device=' + deviceId);
+        return { muted: true, volume: originalVolume, muteManaged: true };
+      }
+
+      // 与 TrackFerry 一样，音量归零是基础兜底；MIoT 深度静音和暂停只用于型号表中明确支持的机型。
+      const volumeOk = await this.setVolume(accountId, deviceId, 0);
+      if (!volumeOk) {
+        songloft.log.warn('[MinaService] voice hush volume-to-zero failed device=' + deviceId);
         return null;
       }
-      if (!volumeOk) songloft.log.warn('[MinaService] intercom volume-to-zero failed device=' + deviceId);
-      if (!pauseOk) songloft.log.warn('[MinaService] intercom pause action failed device=' + deviceId);
-      songloft.log.info('[MinaService] intercom speaker silenced device=' + deviceId + ' volume=' + originalVolume + ' mute=true');
-      return { muted: false, volume: originalVolume };
+
+      if (miotReady && miio && identity.miotDID && spec && muteManaged) {
+        const [muteOk, pauseOk] = await Promise.all([
+          miio.setSpeakerMute(identity.miotDID, true),
+          miio.pauseSpeakerForIntercom(identity.miotDID, identity.hardware),
+        ]);
+        if (!muteOk) songloft.log.warn('[MinaService] voice hush MIoT mute failed device=' + deviceId);
+        if (!pauseOk) songloft.log.warn('[MinaService] voice hush model pause failed device=' + deviceId + ' hardware=' + identity.hardware);
+      } else if (!spec) {
+        songloft.log.info('[MinaService] voice hush volume-only model=' + identity.hardware + ' device=' + deviceId);
+      }
+
+      songloft.log.info('[MinaService] voice hush active device=' + deviceId + ' hardware=' + identity.hardware + ' volume=' + originalVolume + ' deep=' + !!(miotReady && muteManaged));
+      return { muted: originalMuted, volume: originalVolume, muteManaged };
     } catch (error) {
-      songloft.log.warn('[MinaService] intercom speaker mute failed device=' + deviceId + ': ' + String(error));
+      songloft.log.warn('[MinaService] voice hush failed device=' + deviceId + ': ' + String(error));
       return null;
     }
   }
 
-  /** 恢复本轮识别前的静音状态和音量；不触碰麦克风。 */
-  async restoreSpeakerMuteForIntercom(
+  /** 恢复识别前的扬声器静音状态和音量；仅恢复本轮确实管理过的 MIoT mute。 */
+  async restoreSpeakerAfterVoiceRecognition(
     accountId: string,
     deviceId: string,
-    original: { muted: boolean; volume: number },
+    original: SpeakerState,
   ): Promise<boolean> {
     const client = this.getClient(accountId);
     if (!client) return false;
     try {
       const identity = await this.getDeviceIdentity(client, deviceId);
-      if (!identity.miotDID || !(await this.ensureXiaomiIOToken(accountId, client))) return false;
-      const miio = new MiIOClient(client.getTokenInfo());
+      const spec = getSpeakerHushSpec(identity.hardware);
+      let mutePromise: Promise<boolean> = Promise.resolve(true);
+      if (original.muteManaged && spec && identity.miotDID && await this.ensureXiaomiIOToken(accountId, client)) {
+        const miio = new MiIOClient(client.getTokenInfo());
+        mutePromise = miio.setSpeakerMute(identity.miotDID, original.muted);
+      }
       const [muteOk, volumeOk] = await Promise.all([
-        miio.setSpeakerMute(identity.miotDID, original.muted),
+        mutePromise,
         this.setVolume(accountId, deviceId, original.volume),
       ]);
       const ok = muteOk && volumeOk;
-      songloft.log.info('[MinaService] intercom speaker state restored device=' + deviceId +
-        ' muted=' + original.muted + ' volume=' + original.volume + ' ok=' + ok);
+      songloft.log.info('[MinaService] voice hush restored device=' + deviceId +
+        ' muted=' + original.muted + ' volume=' + original.volume + ' mute_managed=' + original.muteManaged + ' ok=' + ok);
       return ok;
     } catch (error) {
-      songloft.log.warn('[MinaService] intercom speaker restore failed device=' + deviceId + ': ' + String(error));
+      songloft.log.warn('[MinaService] voice hush restore failed device=' + deviceId + ': ' + String(error));
       return false;
     }
+  }
+
+  /** 兼容旧调用名：Remote Caller 对讲与歌曲识别共用同一套实现。 */
+  async muteSpeakerForIntercom(accountId: string, deviceId: string): Promise<SpeakerState | null> {
+    return this.muteSpeakerForVoiceRecognition(accountId, deviceId);
+  }
+
+  async restoreSpeakerMuteForIntercom(accountId: string, deviceId: string, original: SpeakerState): Promise<boolean> {
+    return this.restoreSpeakerAfterVoiceRecognition(accountId, deviceId, original);
   }
 
   // ===== TTS =====
