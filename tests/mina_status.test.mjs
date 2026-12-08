@@ -26,7 +26,7 @@ const { MinaHTTPClient } = loadSource('../src/mina/client.ts', {
   './constants': constants, '../miio/client': {},
 });
 const { MinaService } = loadSource('../src/service/service.ts', {
-  '../mina/auth': {}, '../mina/constants': constants,
+  '../mina/auth': {}, '../mina/constants': constants, '../miio/client': {},
 });
 function deferred() {
   let resolve;

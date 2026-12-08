@@ -44,7 +44,7 @@ export function chatOf(t, options = {}) {
     async textToSpeech(account, device, text, current) { calls.push(['tts', device, text]); return current(); },
     async getPlayState() { return { status: 0, sampledAt: Date.now() }; },
   };
-  const configuration = { getChatConfig: async () => config, getAIConfig: async () => ({ enabled: false, api_url: 'https://analysis.test/v1', api_key: 'analysis-only', model: 'analysis' }), findDeviceGroup: async () => options.group ? { members: [{ account_id: 'a', device_id: 'd' }, { account_id: 'a', device_id: 'e' }] } : null };
+  const configuration = { getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => config, getAIConfig: async () => ({ enabled: false, api_url: 'https://analysis.test/v1', api_key: 'analysis-only', model: 'analysis' }), findDeviceGroup: async () => options.group ? { members: [{ account_id: 'a', device_id: 'd' }, { account_id: 'a', device_id: 'e' }] } : null };
   const playback = new PlaybackCoordinator({ get: () => options.noManager ? null : manager }, devices, configuration);
   const speech = options.speech || {
     async speak(text, token, current) { calls.push(['speak', token.device, text]); return current() ? options.speechResult || 'completed' : 'cancelled'; }, async stop(token) {

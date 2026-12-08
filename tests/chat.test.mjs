@@ -200,7 +200,7 @@ function chatHarness() {
     },
     prepare: async () => { }, release(token) { token.active = false; tokens.delete(token); }, finish: async (token) => { token.active = false; tokens.delete(token); }, close() { this.invalidate(); }
   };
-  const chat = new AIChatService({ getChatConfig: async () => cfg, getAIConfig: async () => ({ api_url: 'https://a/v1', api_key: 'secret', model: 'm' }) }, playback, { speak: async () => 'completed', stop: async () => { } });
+  const chat = new AIChatService({ getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => cfg, getAIConfig: async () => ({ api_url: 'https://a/v1', api_key: 'secret', model: 'm' }) }, playback, { speak: async () => 'completed', stop: async () => { } });
   return { chat, playback };
 }
 test('async chat stores successful answer and includes it in next question', async (t) => {
@@ -243,7 +243,7 @@ test('late answer after new question or clear cannot overwrite current task/hist
 test('explicit chat bypasses music analysis, unmatched music fails without becoming chat', async () => {
   const calls = [], music = { cancelPendingResume() { }, hasFixedControl: async () => false, handleMessage: async () => { calls.push('music'); return true; }, resumeUnmatched() { } };
   const chat = { status: () => ({ phase: 'completed', followup_until: 0 }), cancel: async () => { }, submit: async (_a, _d, text) => { calls.push(text); } };
-  const dispatcher = new VoiceDispatcher({ getChatConfig: async () => ({ ...cfg, fallback_enabled: true }) }, music, chat, { invalidate() { } });
+  const dispatcher = new VoiceDispatcher({ getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => ({ ...cfg, fallback_enabled: true }) }, music, chat, { invalidate() { } });
   const message = text => ({ account_id: 'a', device_id: 'd', message: { request_id: text, timestamp_ms: 1, response: { answer: [{ question: text }] } } });
   dispatcher.submit(message('请问地球为什么是圆的'));
   await flush();
@@ -265,7 +265,7 @@ test('message submission remains responsive, de-duplicates, and rejects stale mu
     }, resumeUnmatched() { }
   };
   const chat = { status: () => ({ phase: 'completed', followup_until: 0 }), cancel: async () => { }, submit: async (_a, _d, text) => calls.push(text) };
-  const dispatcher = new VoiceDispatcher({ getChatConfig: async () => cfg }, music, chat, { invalidate() { } });
+  const dispatcher = new VoiceDispatcher({ getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => cfg }, music, chat, { invalidate() { } });
   const message = (id, text) => ({ account_id: 'a', device_id: 'd', message: { request_id: id, timestamp_ms: 1, response: { answer: [{ question: text }] } } });
   dispatcher.submit(message('old', '普通问题'));
   await flush();
@@ -426,7 +426,7 @@ test('revision change during generation terminates and releases the interaction'
   storageHarness(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = playbackHarness(), wait = deferred();
-  const chat = new AIChatService({ getChatConfig: async () => cfg, getAIConfig: async () => ({ api_url: 'https://a', api_key: 'k', model: 'm' }) }, h.playback, { speak: async () => 'completed', stop: async () => { } });
+  const chat = new AIChatService({ getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => cfg, getAIConfig: async () => ({ api_url: 'https://a', api_key: 'k', model: 'm' }) }, h.playback, { speak: async () => 'completed', stop: async () => { } });
   chat.client.request = async () => wait.promise;
   await chat.submit('a', 'd', '问题');
   t.mock.timers.tick(0);
@@ -442,13 +442,13 @@ test('routing into a non-playback music command releases the old chat lease', as
   storageHarness(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = playbackHarness(), wait = deferred();
-  const chat = new AIChatService({ getChatConfig: async () => cfg, getAIConfig: async () => ({ api_url: 'https://a', api_key: 'k', model: 'm' }) }, h.playback, { speak: async () => 'completed', stop: async () => { } });
+  const chat = new AIChatService({ getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => cfg, getAIConfig: async () => ({ api_url: 'https://a', api_key: 'k', model: 'm' }) }, h.playback, { speak: async () => 'completed', stop: async () => { } });
   chat.client.request = async () => wait.promise;
   await chat.submit('a', 'd', '旧问题');
   t.mock.timers.tick(0);
   await flush();
   const music = { cancelPendingResume() { }, hasFixedControl: async () => false, handleMessage: async () => true, resumeUnmatched() { } };
-  const dispatcher = new VoiceDispatcher({ getChatConfig: async () => cfg }, music, chat, h.playback);
+  const dispatcher = new VoiceDispatcher({ getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => cfg }, music, chat, h.playback);
   dispatcher.submit({ account_id: 'a', device_id: 'd', message: { request_id: 'next', response: { answer: [{ question: '收藏歌曲' }] } } });
   await flush();
   assert.equal(chat.busyReason(), '');
@@ -462,7 +462,7 @@ test('corrupt optional chat configuration does not disable existing music comman
   const calls = [];
   const music = { cancelPendingResume() { }, hasFixedControl: async () => false, handleMessage: async () => { calls.push('music'); return true; }, resumeUnmatched() { } };
   const chat = { status: () => ({ phase: 'completed' }), cancel: async () => { }, interruptForRouting: async () => { } };
-  const dispatcher = new VoiceDispatcher({ getChatConfig: async () => { throw new Error('损坏'); } }, music, chat, { invalidate() { } });
+  const dispatcher = new VoiceDispatcher({ getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => { throw new Error('损坏'); } }, music, chat, { invalidate() { } });
   dispatcher.submit({ account_id: 'a', device_id: 'd', message: { request_id: 'm', response: { answer: [{ question: '播放音乐' }] } } });
   await flush();
   assert.deepEqual(calls, ['music']);
@@ -472,7 +472,7 @@ test('a group member can cancel and release the other speaker chat', async (t) =
   storageHarness(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = playbackHarness(true), wait = deferred();
-  const chat = new AIChatService({ getChatConfig: async () => cfg, getAIConfig: async () => ({ api_url: 'https://a', api_key: 'k', model: 'm' }) }, h.playback, { speak: async () => 'completed', stop: async () => { } });
+  const chat = new AIChatService({ getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => cfg, getAIConfig: async () => ({ api_url: 'https://a', api_key: 'k', model: 'm' }) }, h.playback, { speak: async () => 'completed', stop: async () => { } });
   chat.client.request = async () => wait.promise;
   await chat.submit('a', 'd', '问题');
   t.mock.timers.tick(0);
