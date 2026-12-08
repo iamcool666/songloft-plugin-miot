@@ -39,6 +39,7 @@ const { MinaService } = loadSource('../src/service/service.ts', {
   '../mina/auth': {},
   '../mina/constants': constants,
   '../miio/client': {},
+  '../miio/speaker-hush': loadSource('../src/miio/speaker-hush.ts', {}),
 });
 const { PlaylistManager } = loadSource('../src/player/manager.ts', {
   '../playback/device_state': loadSource('../src/playback/device_state.ts', {}),
