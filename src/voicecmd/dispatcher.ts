@@ -3,18 +3,23 @@ import type { ConfigManager } from '../config/manager';
 import type { MusicCommandService } from '../music/service';
 import type { AIChatService } from '../chat/service';
 import type { PlaybackCoordinator } from '../playback/coordinator';
+import type { AnswerHush, HushLease } from '../playback/answer_hush';
 import { DEFAULT_CHAT_CONFIG, chatScope } from '../chat/types';
 import {
   conversationQuery,
   hasExplicitMusicRequest,
   traceConversation,
 } from '../conversation/query';
+
+/** 这几类口令是点歌：小爱也会接话，需要第一时间压住她的回答。 */
+const PLAY_COMMAND_TYPES = new Set(['play_song', 'play_artist', 'play_playlist']);
+
 /** 监听只提交任务；每设备最新消息使旧分析失效。 */
 export class VoiceDispatcher {
   private versions = new Map<string, number>();
   private seen = new Map<string, number>();
   private closed = false;
-  constructor(private config: ConfigManager, private music: MusicCommandService, private chat: AIChatService, private playback: PlaybackCoordinator) {
+  constructor(private config: ConfigManager, private music: MusicCommandService, private chat: AIChatService, private playback: PlaybackCoordinator, private hush?: AnswerHush) {
     playback.setOnDeviceControl?.((account, device) => this.invalidateDevice(account, device));
   }
   invalidateDevice(account: string, device: string): void {
@@ -44,6 +49,21 @@ export class VoiceDispatcher {
     this.music.cancelPendingResume(message.account_id, message.device_id);
     const current = () => !this.closed && this.versions.get(scope) === version;
     void this.dispatch(message, text, current).catch(error => songloft.log.warn(`[VoiceDispatcher] failed=${String(error)}`));
+  }
+  /** 点歌口令：判断得出来就立刻静音并截断小爱的回答，不等搜歌。 */
+  private async beginHush(account: string, device: string, text: string, current: () => boolean): Promise<HushLease | null> {
+    if (!this.hush || !this.music.isEnabled() || !(await this.hush.isEnabled()))
+      return null;
+    if (!hasExplicitMusicRequest(text) && !(await this.matchesPlayKeyword(text)))
+      return null;
+    if (!current())
+      return null;
+    return this.hush.begin(account, device, current);
+  }
+  private async matchesPlayKeyword(text: string): Promise<boolean> {
+    const commands = await this.config.getVoiceCommands().catch(() => []);
+    return commands.some(command => command.enabled && PLAY_COMMAND_TYPES.has(command.type)
+      && command.keywords.some(keyword => !!keyword && text.includes(keyword)));
   }
   private async dispatch(message: ConversationMessage, text: string, current: () => boolean): Promise<void> {
     const account = message.account_id, device = message.device_id;
@@ -102,28 +122,40 @@ export class VoiceDispatcher {
     }
     if (!current())
       return;
-    // 新语音先停止旧回答，保留 followup 快照用于分流。
-    const release = this.chat.interruptForRouting
-      ? await this.chat.interruptForRouting(account, device)
-      : await this.chat.cancel(account, device, false, false);
+    // 点歌口令：先压住小爱，再去搜歌。租约以 handOff（歌已下发）或 release（不是我们回答）收尾。
+    const lease = await this.beginHush(account, device, text, current);
     try {
-      if (!current())
-        return;
-      const canChatFallback = () => config.enabled && (config.fallback_enabled || config.followup_enabled && config.followup_seconds > 0 && active.followup_until > Date.now());
-      const handled = await this.music.handleMessage(message, { deferResume: true, current, suppressAnalysisFailureHint: canChatFallback });
-      if (!current() || handled)
-        return;
-      if (canChatFallback()) {
-        traceConversation(message, '音乐未匹配，转入聊天（兜底或追问）');
-        await this.chat.submit(account, device, text, true, current);
-        return;
+      // 新语音先停止旧回答，保留 followup 快照用于分流。
+      const release = this.chat.interruptForRouting
+        ? await this.chat.interruptForRouting(account, device)
+        : await this.chat.cancel(account, device, false, false);
+      try {
+        if (!current())
+          return;
+        const canChatFallback = () => config.enabled && (config.fallback_enabled || config.followup_enabled && config.followup_seconds > 0 && active.followup_until > Date.now());
+        const handled = await this.music.handleMessage(message, { deferResume: true, current, suppressAnalysisFailureHint: canChatFallback });
+        if (!current())
+          return;
+        if (handled) {
+          lease?.handOff();
+          return;
+        }
+        if (canChatFallback()) {
+          traceConversation(message, '音乐未匹配，转入聊天（兜底或追问）');
+          await this.chat.submit(account, device, text, true, current);
+          return;
+        }
+        traceConversation(message, '未匹配，交还音箱原生处理');
+        this.music.resumeUnmatched(account, device);
       }
-      traceConversation(message, '未匹配，交还音箱原生处理');
-      this.music.resumeUnmatched(account, device);
+      finally {
+        if (release)
+          await release();
+      }
     }
     finally {
-      if (release)
-        await release();
+      // 已 handOff 的租约这里是空操作；其余情况（未匹配、被取代、异常）立刻把音量放回去。
+      await lease?.release();
     }
   }
   invalidate(): void { this.versions.clear(); this.playback.invalidate(); }
