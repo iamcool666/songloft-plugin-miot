@@ -5,7 +5,7 @@ import { loader } from './chat_loader.mjs';
 const load = loader();
 const { RemoteCallerIntercom } = load('../src/conversation/remote-caller-intercom.ts');
 
-function createHarness(t) {
+function createHarness(t, { speakerHushEnabled = true } = {}) {
   const sent = [];
   const spoken = [];
   const speakerEvents = [];
@@ -46,7 +46,7 @@ function createHarness(t) {
     { type: 'remote_caller_intercom_exit', keywords: ['退出对讲', '结束呼唤'], enabled: true },
   ];
   const intercom = new RemoteCallerIntercom(
-    { getVoiceCommands: async () => commands },
+    { getVoiceCommands: async () => commands, getConfig: async () => ({ speaker_hush_enabled: speakerHushEnabled }) },
     async (_account, _device, text) => { spoken.push(text); },
     async () => { speakerEvents.push('mute'); return { muted: false, volume: 35, muteManaged: true }; },
     async (_account, _device, original) => { speakerEvents.push('restore:' + original.muted + ':' + original.volume); return true; },
@@ -117,6 +117,22 @@ test('speaker is muted for a speech burst and restored while the message is bein
   assert.deepEqual(h.speakerEvents, ['mute', 'restore:false:35']);
   h.releaseMessageSend();
   await settle();
+  assert.equal(h.sent.some(item => item.action === 'miot.intercom.message'), true);
+  h.intercom.close();
+});
+
+
+test('speaker hush stays disabled when the setting is off', async t => {
+  const h = createHarness(t, { speakerHushEnabled: false });
+  await h.intercom.handle(h.message('发信息'));
+  await h.intercom.handle(h.message('请帮我开灯'));
+
+  const flush = [...h.timers.values()].find(timer => timer.ms === 3_000);
+  assert.ok(flush);
+  flush.fn();
+  await settle();
+
+  assert.deepEqual(h.speakerEvents, []);
   assert.equal(h.sent.some(item => item.action === 'miot.intercom.message'), true);
   h.intercom.close();
 });
