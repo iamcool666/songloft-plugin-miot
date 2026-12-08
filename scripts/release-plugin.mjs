@@ -53,6 +53,20 @@ export function releaseSource(body = '') {
   return /^Source commit: ([a-f0-9]{40})$/m.exec(body)?.[1];
 }
 
+// Keep fork-owned dependency mocks current when testing older upstream source snapshots.
+const RELEASE_TEST_FIXTURES = [
+  'tests/interrupt_answer.test.mjs',
+  'tests/mina_status.test.mjs',
+  'tests/player_failures.test.mjs',
+  'tests/player_transition.test.mjs',
+];
+
+function copyReleaseTestFixtures(snapshot, root) {
+  for (const path of RELEASE_TEST_FIXTURES) {
+    copyFileSync(join(root, path), join(snapshot, path));
+  }
+}
+
 const execute = (command, args, cwd, capture = true) => execFileSync(command, args, {
   cwd, encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
 })?.trim() ?? '';
@@ -109,6 +123,7 @@ export function releasePending({ root, repository, toolchain, now = () => new Da
         // Test the current fork release pipeline against every source snapshot; release tooling is fork-owned.
         copyFileSync(join(root, 'scripts/release-plugin.mjs'), join(snapshot, 'scripts/release-plugin.mjs'));
         copyFileSync(join(root, 'tests/release_pipeline.test.mjs'), join(snapshot, 'tests/release_pipeline.test.mjs'));
+        copyReleaseTestFixtures(snapshot, root);
         const testFiles = run('git', ['ls-files', 'tests/*.test.mjs'], snapshot).split('\n').filter(Boolean);
         run('node', ['--experimental-strip-types', '--test', ...testFiles], snapshot, false);
         run('npm', ['test', '--prefix', 'frontend'], snapshot, false);
@@ -199,6 +214,7 @@ export function releasePending({ root, repository, toolchain, now = () => new Da
         // Keep fork-owned release tests current when building older upstream source snapshots.
         copyFileSync(join(root, 'scripts/release-plugin.mjs'), join(snapshot, 'scripts/release-plugin.mjs'));
         copyFileSync(join(root, 'tests/release_pipeline.test.mjs'), join(snapshot, 'tests/release_pipeline.test.mjs'));
+        copyReleaseTestFixtures(snapshot, root);
         const testFiles = run('git', ['ls-files', 'tests/*.test.mjs'], snapshot).split('\n').filter(Boolean);
         run('node', ['--experimental-strip-types', '--test', ...testFiles], snapshot, false);
         run('npm', ['test', '--prefix', 'frontend'], snapshot, false);
