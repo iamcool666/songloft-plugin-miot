@@ -22,6 +22,7 @@ interface IntercomSession {
   pendingTimestamp: number;
   /** 当前语音片段开始时的静音读取/设置任务。 */
   speakerMutePromise: Promise<SpeakerState | null> | null;
+  speakerHushEnabled: boolean;
   /** 串行化静音与恢复，避免相邻语音轮次互相覆盖。 */
   speakerQueue: Promise<void>;
 }
@@ -54,6 +55,9 @@ export class RemoteCallerIntercom {
     const command = normalizeCommand(text);
     const key = sessionKey(message.account_id, message.device_id);
     const session = this.sessions.get(key);
+    const pluginConfig = await this.config.getConfig();
+    const speakerHushEnabled = pluginConfig.speaker_hush_enabled === true;
+    if (session) session.speakerHushEnabled = speakerHushEnabled;
     const voiceCommands = await this.config.getVoiceCommands();
     const matches = (type: string) => voiceCommands.some(item =>
       item.type === type && item.enabled !== false &&
@@ -73,6 +77,7 @@ export class RemoteCallerIntercom {
           pendingId: '',
           pendingTimestamp: 0,
           speakerMutePromise: null,
+          speakerHushEnabled,
           speakerQueue: Promise.resolve(),
         };
         this.sessions.set(key, next);
@@ -106,7 +111,7 @@ export class RemoteCallerIntercom {
 
     // 首个识别片段到达时读取原始静音状态并静音扬声器。
     // MIoT 当前没有可靠的 ASR 开始事件，因此这里是识别文本到达后的最早触发点。
-    if (!session.speakerMutePromise) {
+    if (session.speakerHushEnabled && !session.speakerMutePromise) {
       const mutePromise = session.speakerQueue
         .then(() => this.muteSpeaker(session.accountId, session.deviceId))
         .catch(error => {
