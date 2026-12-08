@@ -27,7 +27,9 @@ const SPEAKER_HUSH_SPECS: Record<string, SpeakerHushSpec> = {
   L04M: { muteSiid: 2, mutePiid: 2, pauseSiid: 3, pauseAiid: 2 },
   L06A: { muteSiid: 2, mutePiid: 2, pauseSiid: 3, pauseAiid: 2 },
   X08A: { muteSiid: 2, mutePiid: 2, pauseSiid: 4, pauseAiid: 2 },
+  // 小米 AI 音箱在设备列表中可能返回 S12 或 S12A，沿用 TrackFerry 的 S12 MIoT profile。
   S12:  { muteSiid: 2, mutePiid: 2, pauseSiid: 4, pauseAiid: 1 },
+  S12A: { muteSiid: 2, mutePiid: 2, pauseSiid: 4, pauseAiid: 1 },
   LX01: { muteSiid: 2, mutePiid: 2, pauseSiid: 4, pauseAiid: 1 },
   L7A:  { muteSiid: 2, mutePiid: 2, pauseSiid: 4, pauseAiid: 1 },
 };
