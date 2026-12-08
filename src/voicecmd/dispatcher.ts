@@ -57,7 +57,10 @@ export class VoiceDispatcher {
     // 与 TrackFerry 一样，在点歌请求进入规则/AI 检索前先静音，避免识别等待期间小爱抢先播报。
     // 非点歌口令不触发；Remote Caller 对讲已在上游拦截，不会重复静音。
     let hushPromise: Promise<SpeakerState | null> | null = null;
-    const hushConfig = await this.config.getConfig().catch(() => null);
+    // 兼容仅提供聊天配置接口的测试/嵌入式调用方；生产 ConfigManager 始终提供 getConfig。
+    const hushConfig = typeof this.config.getConfig === 'function'
+      ? await this.config.getConfig().catch(() => null)
+      : null;
     const hushEnabled = hushConfig?.speaker_hush_enabled === true;
     const shouldHush = hushEnabled && this.quietSpeaker && await this.music.shouldHushForVoiceRecognition(text).catch(error => {
       songloft.log.warn('[VoiceDispatcher] music intent check failed: ' + String(error));
