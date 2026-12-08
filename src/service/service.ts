@@ -486,9 +486,13 @@ export class MinaService {
       const identity = await this.getDeviceIdentity(client, deviceId);
       const spec = getSpeakerHushSpec(identity.hardware);
       let mutePromise: Promise<boolean> = Promise.resolve(true);
-      if (original.muteManaged && spec && identity.miotDID && await this.ensureXiaomiIOToken(accountId, client)) {
-        const miio = new MiIOClient(client.getTokenInfo());
-        mutePromise = miio.setSpeakerMute(identity.miotDID, original.muted);
+      if (original.muteManaged && spec && identity.miotDID) {
+        if (await this.ensureXiaomiIOToken(accountId, client)) {
+          const miio = new MiIOClient(client.getTokenInfo());
+          mutePromise = miio.setSpeakerMute(identity.miotDID, original.muted);
+        } else {
+          mutePromise = Promise.resolve(false);
+        }
       }
       const [muteOk, volumeOk] = await Promise.all([
         mutePromise,
