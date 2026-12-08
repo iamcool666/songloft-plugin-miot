@@ -1,5 +1,4 @@
 import type { ConversationMessage } from '../types';
-import { INTERCOM_ENTER, INTERCOM_ENTER_WORD, INTERCOM_EXIT, INTERCOM_EXIT_WORD, isIntercomCommandType } from '../voicecmd/defaults';
 import { conversationQuery } from './query';
 import type { ConfigManager } from '../config/manager';
 
