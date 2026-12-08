@@ -38,6 +38,7 @@ const { MinaHTTPClient } = loadSource('../src/mina/client.ts', {
 const { MinaService } = loadSource('../src/service/service.ts', {
   '../mina/auth': {},
   '../mina/constants': constants,
+  '../miio/client': {},
 });
 const { PlaylistManager } = loadSource('../src/player/manager.ts', {
   '../playback/device_state': loadSource('../src/playback/device_state.ts', {}),
