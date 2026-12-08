@@ -163,7 +163,9 @@ export function releasePending({ root, repository, toolchain, now = () => new Da
       .filter(([source, author, subject]) => !isVersionCommit(author, subject) &&
         hasPackageChanges(git('diff', '--name-only', '--no-renames', '-z', `${source}^`, source).split('\0').filter(Boolean)));
     if (!pending.length) break;
-    const [source] = pending[0];
+    // 同一批推送可能包含连续修复提交。只发布当前队列中最新的业务提交，
+    // 避免把已被后续提交修复的中间状态作为正式版本构建和发布。
+    const [source] = pending[pending.length - 1];
     // 发布成功、main 元数据写入失败时，重跑接回已发布包，不重复发同一提交。
     const releases = JSON.parse(gh('api', '--paginate', '--slurp', `repos/${repository}/releases?per_page=100`)).flat();
     const existing = releases.find(item => !item.draft && !item.prerelease && releaseSource(item.body) === source);
