@@ -21,6 +21,7 @@ export interface MiotConfig {
   server_host_status: 'empty' | 'loopback' | 'ok';
   suggested_addresses: string[];
   conversation_monitor_enabled: boolean;
+  speaker_hush_enabled: boolean;
   conversation_poll_interval: number;
   debug_log_enabled: boolean;
   voice_command_enabled: boolean;
