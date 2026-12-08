@@ -409,11 +409,8 @@ export class MinaService {
 
   // ===== Remote Caller 对讲扬声器控制 =====
 
-  /**
-   * 保存扬声器原始静音状态并在需要时静音。
-   * 返回原始状态；null 表示无法确认或设置静音，调用方不得猜测恢复值。
-   */
-  async muteSpeakerForIntercom(accountId: string, deviceId: string): Promise<boolean | null> {
+  /** 保存本轮原始音量和静音状态；静音、音量归零、暂停动作借鉴 TrackFerry。 */
+  async muteSpeakerForIntercom(accountId: string, deviceId: string): Promise<{ muted: boolean; volume: number } | null> {
     const client = this.getClient(accountId);
     if (!client) return null;
     try {
@@ -423,30 +420,60 @@ export class MinaService {
         return null;
       }
       const miio = new MiIOClient(client.getTokenInfo());
-      const originalMuted = await miio.getSpeakerMute(identity.miotDID);
-      if (originalMuted === null) return null;
-      if (originalMuted) return true;
-      const ok = await miio.setSpeakerMute(identity.miotDID, true);
-      if (!ok) return null;
-      songloft.log.info('[MinaService] intercom speaker muted device=' + deviceId + ' original=false');
-      return false;
+      const [originalMuted, originalVolume] = await Promise.all([
+        miio.getSpeakerMute(identity.miotDID),
+        this.getVolume(accountId, deviceId),
+      ]);
+      if (originalMuted === null || originalVolume < 0) {
+        songloft.log.warn('[MinaService] intercom cannot read original speaker state device=' + deviceId);
+        return null;
+      }
+      if (originalMuted) {
+        songloft.log.info('[MinaService] intercom speaker already muted device=' + deviceId);
+        return { muted: true, volume: originalVolume };
+      }
+
+      // 三项控制并行发起：音量归零兜底普通播报，MIoT mute 阻止扬声器输出，
+      // S12A 专用 pause 动作终止当前播放器输出。绝不操作麦克风。
+      const [muteOk, volumeOk, pauseOk] = await Promise.all([
+        miio.setSpeakerMute(identity.miotDID, true),
+        this.setVolume(accountId, deviceId, 0),
+        miio.pauseSpeakerForIntercom(identity.miotDID),
+      ]);
+      if (!muteOk) {
+        if (volumeOk) await this.setVolume(accountId, deviceId, originalVolume);
+        songloft.log.warn('[MinaService] intercom MIoT speaker mute failed device=' + deviceId);
+        return null;
+      }
+      if (!volumeOk) songloft.log.warn('[MinaService] intercom volume-to-zero failed device=' + deviceId);
+      if (!pauseOk) songloft.log.warn('[MinaService] intercom pause action failed device=' + deviceId);
+      songloft.log.info('[MinaService] intercom speaker silenced device=' + deviceId + ' volume=' + originalVolume + ' mute=true');
+      return { muted: false, volume: originalVolume };
     } catch (error) {
       songloft.log.warn('[MinaService] intercom speaker mute failed device=' + deviceId + ': ' + String(error));
       return null;
     }
   }
 
-  /** 恢复进入本轮识别前的扬声器静音状态，不触碰麦克风。 */
-  async restoreSpeakerMuteForIntercom(accountId: string, deviceId: string, originalMuted: boolean): Promise<boolean> {
+  /** 恢复本轮识别前的静音状态和音量；不触碰麦克风。 */
+  async restoreSpeakerMuteForIntercom(
+    accountId: string,
+    deviceId: string,
+    original: { muted: boolean; volume: number },
+  ): Promise<boolean> {
     const client = this.getClient(accountId);
     if (!client) return false;
     try {
       const identity = await this.getDeviceIdentity(client, deviceId);
       if (!identity.miotDID || !(await this.ensureXiaomiIOToken(accountId, client))) return false;
-      const ok = await new MiIOClient(client.getTokenInfo()).setSpeakerMute(identity.miotDID, originalMuted);
-      if (ok) {
-        songloft.log.info('[MinaService] intercom speaker mute restored device=' + deviceId + ' muted=' + originalMuted);
-      }
+      const miio = new MiIOClient(client.getTokenInfo());
+      const [muteOk, volumeOk] = await Promise.all([
+        miio.setSpeakerMute(identity.miotDID, original.muted),
+        this.setVolume(accountId, deviceId, original.volume),
+      ]);
+      const ok = muteOk && volumeOk;
+      songloft.log.info('[MinaService] intercom speaker state restored device=' + deviceId +
+        ' muted=' + original.muted + ' volume=' + original.volume + ' ok=' + ok);
       return ok;
     } catch (error) {
       songloft.log.warn('[MinaService] intercom speaker restore failed device=' + deviceId + ': ' + String(error));
