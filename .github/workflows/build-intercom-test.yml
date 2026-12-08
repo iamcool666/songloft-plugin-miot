@@ -3,6 +3,7 @@ name: Build Intercom Test Package
 on:
   push:
     branches:
+      - main
       - feature/intercom-speaker-mute-restore
     paths:
       - 'src/**'
