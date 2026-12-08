@@ -1,4 +1,4 @@
-import type { ConversationMessage, VoiceCommand } from '../types';
+import type { ConversationMessage } from '../types';
 import { INTERCOM_ENTER, INTERCOM_ENTER_WORD, INTERCOM_EXIT, INTERCOM_EXIT_WORD, isIntercomCommandType } from '../voicecmd/defaults';
 import { conversationQuery } from './query';
 import type { ConfigManager } from '../config/manager';
@@ -7,17 +7,23 @@ const CALLER_ENTRY = 'remote-caller';
 const MESSAGE_ACTION = 'miot.intercom.message';
 const MODE_ACTION = 'miot.intercom.mode';
 const IDLE_TIMEOUT_MS = 60_000;
+/** 识别结果连续静默 3 秒后，合并为一条消息发送。 */
+const MESSAGE_QUIET_MS = 3_000;
 
 interface IntercomSession {
   accountId: string;
   deviceId: string;
   deviceName: string;
   timer: any;
+  flushTimer: any;
   lastMessageAt: number;
+  pendingText: string;
+  pendingId: string;
+  pendingTimestamp: number;
 }
 
 function normalizeCommand(text: string): string {
-  return text.trim().replace(/[。！!？?，,、\s]+$/g, '');
+  return text.trim().replace(/[。！!？?，,、\\s]+$/g, '');
 }
 
 function sessionKey(accountId: string, deviceId: string): string {
@@ -27,6 +33,7 @@ function sessionKey(accountId: string, deviceId: string): string {
 /**
  * 对讲模式在 Miot 服务端运行，不依赖 Caller 页面是否打开。
  * 只有进入模式后的普通识别文本会转发；控制词不会进入聊天记录。
+ * 连续识别片段会先缓冲，静默 3 秒后合并发送，避免一句话被拆成多条消息。
  */
 export class RemoteCallerIntercom {
   private sessions = new Map<string, IntercomSession>();
@@ -68,7 +75,11 @@ export class RemoteCallerIntercom {
           deviceId: message.device_id,
           deviceName: message.device_name || '',
           timer: null,
+          flushTimer: null,
           lastMessageAt: 0,
+          pendingText: '',
+          pendingId: '',
+          pendingTimestamp: 0,
         };
         this.sessions.set(key, next);
         await this.sendMode(next, true, 'voice');
@@ -91,22 +102,54 @@ export class RemoteCallerIntercom {
 
     session.lastMessageAt = Date.now();
     this.armTimeout(key, session);
+    this.bufferMessage(key, session, message, text);
+    return true;
+  }
+
+  private bufferMessage(key: string, session: IntercomSession, message: ConversationMessage, text: string): void {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    // 相邻轮询结果偶尔可能重复，避免把完全相同的识别文本拼接两次。
+    if (trimmed !== session.pendingText && !session.pendingText.endsWith(trimmed)) {
+      session.pendingText = session.pendingText
+        ? session.pendingText + (/[，。！？；：、,.!?;:]$/.test(session.pendingText) ? '' : ' ') + trimmed
+        : trimmed;
+    }
+    session.pendingId = message.message?.request_id || session.pendingId ||
+      key + ':' + String(message.message?.timestamp_ms || session.lastMessageAt);
+    session.pendingTimestamp = message.message?.timestamp_ms || session.lastMessageAt;
+
+    if (session.flushTimer) clearTimeout(session.flushTimer);
+    session.flushTimer = setTimeout(() => {
+      if (this.sessions.get(key) !== session) return;
+      void this.flushMessage(session);
+    }, MESSAGE_QUIET_MS);
+  }
+
+  private async flushMessage(session: IntercomSession): Promise<void> {
+    if (session.flushTimer) clearTimeout(session.flushTimer);
+    session.flushTimer = null;
+    const text = session.pendingText.trim();
+    if (!text) return;
 
     const payload = {
-      id: message.message?.request_id || key + ':' + String(message.message?.timestamp_ms || session.lastMessageAt),
-      timestamp: message.message?.timestamp_ms || session.lastMessageAt,
-      account_id: message.account_id,
-      device_id: message.device_id,
-      device_name: message.device_name || session.deviceName,
+      id: session.pendingId || session.deviceId + ':' + String(session.lastMessageAt),
+      timestamp: session.pendingTimestamp || session.lastMessageAt,
+      account_id: session.accountId,
+      device_id: session.deviceId,
+      device_name: session.deviceName,
       text,
     };
+    session.pendingText = '';
+    session.pendingId = '';
+    session.pendingTimestamp = 0;
 
     try {
       await songloft.comm.send(CALLER_ENTRY, MESSAGE_ACTION, payload);
     } catch (error) {
       songloft.log.error('[RemoteCallerIntercom] message delivery failed device=' + session.deviceId + ': ' + String(error));
     }
-    return true;
   }
 
   private armTimeout(key: string, session: IntercomSession): void {
@@ -122,7 +165,11 @@ export class RemoteCallerIntercom {
     if (this.sessions.get(key) !== session) return;
     this.sessions.delete(key);
     if (session.timer) clearTimeout(session.timer);
+    if (session.flushTimer) clearTimeout(session.flushTimer);
     session.timer = null;
+    session.flushTimer = null;
+    // 退出前先发送尚未完成静默等待的内容，避免最后一句话丢失。
+    await this.flushMessage(session);
     await this.sendMode(session, false, reason);
     const prompt = reason === 'timeout' ? '对讲模式已超时退出。' : '已退出对讲模式。';
     void this.speak(session.accountId, session.deviceId, prompt)
@@ -148,6 +195,7 @@ export class RemoteCallerIntercom {
   close(): void {
     for (const session of this.sessions.values()) {
       if (session.timer) clearTimeout(session.timer);
+      if (session.flushTimer) clearTimeout(session.flushTimer);
     }
     this.sessions.clear();
   }
