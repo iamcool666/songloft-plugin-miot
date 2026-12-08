@@ -134,7 +134,8 @@ test('documentation-only additions and deletions use no revision and later code 
 test('failed checks never publish or advance that commit, rerun resumes the queue', t => {
   const f = fixture(t); f.failBuild(true);
   assert.throws(() => f.publish(), /quality failed/);
-  assert.equal(f.releases.length, 2);
+  // The failed latest snapshot must not create a release; only the baseline exists.
+  assert.equal(f.releases.length, 1);
   assert.equal(JSON.parse(f.execute('git', ['show', 'origin/main:plugin.json'], f.root)).releaseSource, f.first);
   f.failBuild(false);
   assert.deepEqual(f.publish().map(item => item.source), [f.second]);
