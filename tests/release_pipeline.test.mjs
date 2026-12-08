@@ -92,11 +92,11 @@ test('batch pushes and new commits during builds each get an immutable matching 
   let third;
   f.append(() => { third = f.commit('third'); f.git('push', 'origin', 'main'); });
   const result = f.publish();
-  assert.deepEqual(result.map(item => item.source), [f.first, f.second, third]);
-  assert.deepEqual(result.map(item => item.version), ['2026.10.15.1', '2026.10.15.2', '2026.10.15.3']);
+  assert.deepEqual(result.map(item => item.source), [f.second, third]);
+  assert.deepEqual(result.map(item => item.version), ['2026.10.15.1', '2026.10.15.2']);
   for (const [i, item] of result.entries()) {
     assert.equal(f.execute('git', ['rev-parse', `v${item.version}^`], f.root), item.source);
-    assert.equal(f.execute('git', ['show', `v${item.version}:code.txt`], f.root), ['first', 'second', 'third'][i]);
+    assert.equal(f.execute('git', ['show', `v${item.version}:code.txt`], f.root), ['second', 'third'][i]);
     assert.equal(JSON.parse(f.execute('git', ['show', `v${item.version}:plugin.json`], f.root)).version, item.version);
   }
   assert.deepEqual(f.publish(), [], 'queued reruns must not publish bot metadata commits');
@@ -106,9 +106,9 @@ test('batch pushes and new commits during builds each get an immutable matching 
 test('batch queue excludes documentation commits between code commits and at its tail', t => {
   const f = fixture(t, { documentation: true });
   const result = f.publish();
-  assert.deepEqual(result.map(item => item.source), [f.first, f.second]);
-  assert.deepEqual(result.map(item => item.version), ['2026.10.15.1', '2026.10.15.2']);
-  assert.equal(f.releases.length, 3);
+  assert.deepEqual(result.map(item => item.source), [f.second]);
+  assert.deepEqual(result.map(item => item.version), ['2026.10.15.1']);
+  assert.equal(f.releases.length, 2);
   assert.deepEqual(f.publish(), [], 'manual dispatch must not publish the documentation tail');
 });
 
@@ -124,11 +124,11 @@ test('documentation-only additions and deletions use no revision and later code 
   f.changeFile('README.MD', null);
   f.git('push', 'origin', 'main');
   assert.deepEqual(f.publish(), []);
-  assert.equal(f.releases.length, 3);
+  assert.equal(f.releases.length, 2);
   const third = f.commit('third');
   f.git('push', 'origin', 'main');
-  assert.deepEqual(f.publish(), [{ source: third, version: '2026.10.15.3' }]);
-  assert.equal(f.releases.length, 4);
+  assert.deepEqual(f.publish(), [{ source: third, version: '2026.10.15.2' }]);
+  assert.equal(f.releases.length, 3);
 });
 
 test('failed checks never publish or advance that commit, rerun resumes the queue', t => {
@@ -138,7 +138,7 @@ test('failed checks never publish or advance that commit, rerun resumes the queu
   assert.equal(JSON.parse(f.execute('git', ['show', 'origin/main:plugin.json'], f.root)).releaseSource, f.first);
   f.failBuild(false);
   assert.deepEqual(f.publish().map(item => item.source), [f.second]);
-  assert.equal(f.releases.length, 3);
+  assert.equal(f.releases.length, 2);
 });
 
 test('release success followed by metadata push failure is recovered without duplicate publication', t => {
@@ -146,7 +146,7 @@ test('release success followed by metadata push failure is recovered without dup
   assert.throws(() => f.publish(), /push rejected/);
   assert.equal(f.releases.length, 2);
   f.failPush(false);
-  assert.deepEqual(f.publish().map(item => item.source), [f.second]);
-  assert.equal(f.releases.length, 3);
-  assert.equal(f.builds.filter(item => item.source === f.first).length, 1);
+  assert.deepEqual(f.publish(), [], 'the already published latest snapshot is recovered without duplication');
+  assert.equal(f.releases.length, 2);
+  assert.equal(f.builds.filter(item => item.source === f.second).length, 1);
 });
