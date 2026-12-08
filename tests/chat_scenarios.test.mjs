@@ -20,7 +20,7 @@ function dispatcherOf(t, { config = {}, active = {}, fixed, handled = false, thr
     }, resumeUnmatched: () => calls.push('resume-native')
   };
   const chat = { status: () => ({ phase: 'completed', followup_until: 0, ...active }), cancel: async (...args) => calls.push(['cancel', ...args]), interruptForRouting: async () => { calls.push('interrupt'); return async () => calls.push('release'); }, submit: async (_account, _device, text) => calls.push(['chat', text]) };
-  const dispatcher = new VoiceDispatcher({ getChatConfig: async () => configOf(config) }, music, chat, { invalidate() { } });
+  const dispatcher = new VoiceDispatcher({ getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => configOf(config) }, music, chat, { invalidate() { } });
   t.after(() => dispatcher.close());
   return { dispatcher, calls, send(text, device = 'd', id = text) { dispatcher.submit({ account_id: 'a', device_id: device, message: { request_id: id, timestamp_ms: 1, response: { answer: [{ question: text }] } } }); } };
 }
