@@ -12,11 +12,10 @@ on:
 permissions:
   contents: write
 
-# 排队并逐一补发未处理的业务提交，避免连续推送或批量推送丢包。
+# 新提交到来时取消旧发布任务；只保留最新的一次运行，避免旧代码继续构建和发布。
 concurrency:
   group: release-plugin
-  queue: max
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   release:
@@ -45,7 +44,7 @@ jobs:
             plugins/src/miot/package-lock.json
             plugins/src/miot/frontend/package-lock.json
 
-      - name: Build, verify and publish each pending commit
+      - name: Build, verify and publish latest pending commit
         working-directory: plugins/src/miot
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
