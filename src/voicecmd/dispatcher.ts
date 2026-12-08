@@ -56,7 +56,7 @@ export class VoiceDispatcher {
   private async dispatch(message: ConversationMessage, text: string, current: () => boolean): Promise<void> {
     // 与 TrackFerry 一样，在点歌请求进入规则/AI 检索前先静音，避免识别等待期间小爱抢先播报。
     // 非点歌口令不触发；Remote Caller 对讲已在上游拦截，不会重复静音。
-    let original: SpeakerState | null = null;
+    let hushPromise: Promise<SpeakerState | null> | null = null;
     const hushConfig = await this.config.getConfig().catch(() => null);
     const hushEnabled = hushConfig?.speaker_hush_enabled === true;
     const shouldHush = hushEnabled && this.quietSpeaker && await this.music.shouldHushForVoiceRecognition(text).catch(error => {
@@ -64,18 +64,22 @@ export class VoiceDispatcher {
       return false;
     });
     if (shouldHush && this.quietSpeaker) {
+      // 与 TrackFerry Quiet() 一样：先启动静音任务，不等待设备 RPC 完成才开始分流/检索。
       try {
-        original = await this.quietSpeaker(message.account_id, message.device_id);
+        hushPromise = this.quietSpeaker(message.account_id, message.device_id);
       } catch (error) {
-        songloft.log.warn('[VoiceDispatcher] speaker hush failed: ' + String(error));
+        songloft.log.warn('[VoiceDispatcher] speaker hush start failed: ' + String(error));
       }
     }
     try {
       await this.dispatchCore(message, text, current);
     } finally {
-      if (original && this.restoreSpeaker) {
+      if (hushPromise && this.restoreSpeaker) {
         try {
-          await this.restoreSpeaker(message.account_id, message.device_id, original);
+          const original = await hushPromise;
+          if (original) {
+            await this.restoreSpeaker(message.account_id, message.device_id, original);
+          }
         } catch (error) {
           songloft.log.warn('[VoiceDispatcher] speaker restore failed: ' + String(error));
         }
