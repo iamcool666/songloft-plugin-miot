@@ -1,6 +1,7 @@
 import type { ConversationMessage } from '../types';
 import { conversationQuery } from './query';
 import type { ConfigManager } from '../config/manager';
+import type { SpeakerState } from '../miio/speaker-hush';
 
 const CALLER_ENTRY = 'remote-caller';
 const MESSAGE_ACTION = 'miot.intercom.message';
@@ -8,11 +9,6 @@ const MODE_ACTION = 'miot.intercom.mode';
 const IDLE_TIMEOUT_MS = 60_000;
 /** 识别结果连续静默 3 秒后统一发送；退出对讲时会提前刷新缓冲区。 */
 const MESSAGE_QUIET_MS = 3_000;
-
-interface SpeakerState {
-  muted: boolean;
-  volume: number;
-}
 
 interface IntercomSession {
   accountId: string;
