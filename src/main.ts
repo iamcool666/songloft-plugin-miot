@@ -313,7 +313,7 @@ async function onInit(): Promise<void> {
     configManager,
     (accountId, deviceId, text) => minaService.textToSpeech(accountId, deviceId, text),
     (accountId, deviceId) => minaService.muteSpeakerForIntercom(accountId, deviceId),
-    (accountId, deviceId, originalMuted) => minaService.restoreSpeakerMuteForIntercom(accountId, deviceId, originalMuted),
+    (accountId, deviceId, originalState) => minaService.restoreSpeakerMuteForIntercom(accountId, deviceId, originalState),
   );
   conversationMonitor.registerCallback('voice_engine', async (msg) => {
     if (await remoteCallerIntercom.handle(msg)) return;
