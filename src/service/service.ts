@@ -421,22 +421,16 @@ export class MinaService {
     if (!client) return null;
     try {
       // TrackFerry 的 Quiet() 优先使用缓存音量，不为了一次网络读数延迟首个静音指令。
-      const [identity, devices] = await Promise.all([
-        this.getDeviceIdentity(client, deviceId),
-        this.accountManager.getDevices(accountId),
-      ]);
+      const devices = await this.accountManager.getDevices(accountId);
       const cachedVolume = devices.find(device => device.device_id === deviceId)?.volume ?? -1;
-      const liveVolumePromise = cachedVolume > 0
-        ? Promise.resolve(cachedVolume)
-        : this.getVolume(accountId, deviceId);
       let originalVolume = cachedVolume;
       let volumeMutePromise: Promise<boolean>;
 
       if (cachedVolume > 0) {
-        // 缓存可用时立即下发，不等待额外的音量查询；直接调用底层客户端，避免把临时 0 写进用户配置。
+        // 缓存可用时第一时间下发；型号/DID 查询放到后面并行，不能挡住首个静音指令。
         volumeMutePromise = client.setVolume(deviceId, 0);
       } else {
-        originalVolume = await liveVolumePromise;
+        originalVolume = await this.getVolume(accountId, deviceId);
         if (originalVolume <= 0) {
           songloft.log.warn('[MinaService] voice hush cannot determine original volume device=' + deviceId);
           return null;
@@ -444,6 +438,8 @@ export class MinaService {
         volumeMutePromise = client.setVolume(deviceId, 0);
       }
 
+      const identityPromise = this.getDeviceIdentity(client, deviceId);
+      const identity = await identityPromise;
       const spec = getSpeakerHushSpec(identity.hardware);
       // 强力 MIoT 通道与首个音量指令并行准备，不让 token 刷新挡住音量归零。
       const miotReadyPromise = spec && identity.miotDID
