@@ -47,20 +47,6 @@ export class RemoteCallerIntercom {
     const text = conversationQuery(message);
     const command = normalizeCommand(text);
     const key = sessionKey(message.account_id, message.device_id);
-    let enter = command === INTERCOM_ENTER_WORD;
-    let exit = command === INTERCOM_EXIT_WORD;
-    if (command && !enter && !exit) {
-      try {
-        const aliases = (await this.loadCommands()).filter(item =>
-          isIntercomCommandType(item.type) && item.enabled &&
-          Array.isArray(item.keywords) &&
-          item.keywords.some(word => typeof word === 'string' && normalizeCommand(word) === command));
-        enter = aliases.some(item => item.type === INTERCOM_ENTER);
-        exit = aliases.some(item => item.type === INTERCOM_EXIT);
-      } catch (error) {
-        songloft.log.warn('[RemoteCallerIntercom] loading voice commands failed: ' + String(error));
-      }
-    }
     const session = this.sessions.get(key);
     const voiceCommands = await this.config.getVoiceCommands();
     const matches = (type: string) => voiceCommands.some(item =>
