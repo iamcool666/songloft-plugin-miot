@@ -75,7 +75,7 @@ function fixture(t, { documentation = false } = {}) {
   const build = (snapshot, source, version) => {
     if (failBuild && source === second) throw new Error('quality failed');
     builds.push({ source, version, content: readFileSync(join(snapshot, 'code.txt'), 'utf8') });
-    if (appendCommit && source === first) { appendCommit(); appendCommit = undefined; }
+    if (appendCommit && source === second) { appendCommit(); appendCommit = undefined; }
     const manifest = JSON.parse(readFileSync(join(snapshot, 'plugin.json')));
     mkdirSync(join(snapshot, 'dist/_build'), { recursive: true });
     writeFileSync(join(snapshot, 'dist/_build/plugin.json'), JSON.stringify({ ...manifest, entryHash: source, zipHash: source }));
@@ -100,7 +100,7 @@ test('batch pushes and new commits during builds each get an immutable matching 
     assert.equal(JSON.parse(f.execute('git', ['show', `v${item.version}:plugin.json`], f.root)).version, item.version);
   }
   assert.deepEqual(f.publish(), [], 'queued reruns must not publish bot metadata commits');
-  assert.equal(f.releases.length, 4);
+  assert.equal(f.releases.length, 3);
 });
 
 test('batch queue excludes documentation commits between code commits and at its tail', t => {
