@@ -964,6 +964,18 @@ export default function VoiceSettings(props: any) {
               }}
             ></SlSwitch>
           </SettingRow>
+          <SettingRow
+            title="压制小爱模式"
+            subtitle="开启后，语音对讲和 MIoT 语音点歌时会临时静音音箱，处理完成后恢复原音量和静音状态；关闭时不启用新增静音机制，保持原有行为"
+          >
+            <SlSwitch
+              aria-label="压制小爱模式"
+              modelValue={vm.state.config.speaker_hush_enabled === true}
+              onUpdateModelValue={($event: any) => {
+                vm.setSwitch('speaker_hush_enabled', $event);
+              }}
+            ></SlSwitch>
+          </SettingRow>
           <NativeView className="form-body">
             <NativeView className="field-grid">
               <NativeView className="field">
