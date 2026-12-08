@@ -420,41 +420,44 @@ export class MinaService {
     const client = this.getClient(accountId);
     if (!client) return null;
     try {
-      const identity = await this.getDeviceIdentity(client, deviceId);
-      const originalVolume = await this.getVolume(accountId, deviceId);
+      // TrackFerry 的关键点：音量查询与设备身份查询并行，避免串行等待。
+      const [identity, originalVolume] = await Promise.all([
+        this.getDeviceIdentity(client, deviceId),
+        this.getVolume(accountId, deviceId),
+      ]);
       if (originalVolume < 0) {
         songloft.log.warn('[MinaService] voice hush cannot read original volume device=' + deviceId);
         return null;
       }
 
       const spec = getSpeakerHushSpec(identity.hardware);
-      const miotReady = !!spec && !!identity.miotDID && await this.ensureXiaomiIOToken(accountId, client);
+      const miotReadyPromise = spec && identity.miotDID
+        ? this.ensureXiaomiIOToken(accountId, client)
+        : Promise.resolve(false);
+      const miotReady = await miotReadyPromise;
       const miio = miotReady ? new MiIOClient(client.getTokenInfo()) : null;
-      let originalMuted = false;
-      let muteManaged = false;
 
-      if (miotReady && miio && identity.miotDID) {
-        const readMuted = await miio.getSpeakerMute(identity.miotDID);
-        if (readMuted !== null) {
-          originalMuted = readMuted;
-          muteManaged = true;
-        } else {
-          songloft.log.warn('[MinaService] voice hush mute state unavailable; using volume-only fallback device=' + deviceId);
-        }
-      }
+      // 音量归零先发出，不等待 MIoT 属性读取；同时读取原始 mute 状态。
+      // 若原本已静音，马上恢复音量，避免改变用户原有设置。
+      const volumeMutePromise = this.setVolume(accountId, deviceId, 0);
+      const readMutedPromise = miio && identity.miotDID
+        ? miio.getSpeakerMute(identity.miotDID)
+        : Promise.resolve(null);
+      const [volumeOk, readMuted] = await Promise.all([volumeMutePromise, readMutedPromise]);
 
-      if (muteManaged && originalMuted) {
-        songloft.log.info('[MinaService] voice hush skipped; speaker already muted device=' + deviceId);
-        return { muted: true, volume: originalVolume, muteManaged: true };
-      }
-
-      // 与 TrackFerry 一样，音量归零是基础兜底；MIoT 深度静音和暂停只用于型号表中明确支持的机型。
-      const volumeOk = await this.setVolume(accountId, deviceId, 0);
+      const originalMuted = readMuted === true;
+      const muteManaged = readMuted !== null;
       if (!volumeOk) {
         songloft.log.warn('[MinaService] voice hush volume-to-zero failed device=' + deviceId);
         return null;
       }
+      if (originalMuted) {
+        await this.setVolume(accountId, deviceId, originalVolume).catch(() => false);
+        songloft.log.info('[MinaService] voice hush skipped; speaker already muted device=' + deviceId);
+        return { muted: true, volume: originalVolume, muteManaged: true };
+      }
 
+      // 强力 MIoT mute 与型号专属 pause 并行，不阻塞音量归零。
       if (miotReady && miio && identity.miotDID && spec && muteManaged) {
         const [muteOk, pauseOk] = await Promise.all([
           miio.setSpeakerMute(identity.miotDID, true),
