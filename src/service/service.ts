@@ -431,15 +431,16 @@ export class MinaService {
       }
 
       const spec = getSpeakerHushSpec(identity.hardware);
+      // 先立即发出音量归零请求；小米 IoT token 准备和属性读取在后台并行进行。
+      const volumeMutePromise = this.setVolume(accountId, deviceId, 0);
       const miotReadyPromise = spec && identity.miotDID
         ? this.ensureXiaomiIOToken(accountId, client)
         : Promise.resolve(false);
       const miotReady = await miotReadyPromise;
       const miio = miotReady ? new MiIOClient(client.getTokenInfo()) : null;
 
-      // 音量归零先发出，不等待 MIoT 属性读取；同时读取原始 mute 状态。
+      // 音量请求已经在路上，再读取原始 mute 状态，避免串行等待 token/属性查询。
       // 若原本已静音，马上恢复音量，避免改变用户原有设置。
-      const volumeMutePromise = this.setVolume(accountId, deviceId, 0);
       const readMutedPromise = miio && identity.miotDID
         ? miio.getSpeakerMute(identity.miotDID)
         : Promise.resolve(null);
