@@ -136,7 +136,9 @@ test('failed checks never publish or advance that commit, rerun resumes the queu
   assert.throws(() => f.publish(), /quality failed/);
   // The failed latest snapshot must not create a release; only the baseline exists.
   assert.equal(f.releases.length, 1);
-  assert.equal(JSON.parse(f.execute('git', ['show', 'origin/main:plugin.json'], f.root)).releaseSource, f.first);
+  const unchanged = JSON.parse(f.execute('git', ['show', 'origin/main:plugin.json'], f.root));
+  assert.equal(unchanged.version, '2026.10.15');
+  assert.equal(unchanged.releaseSource, undefined, 'failed build must not advance release metadata');
   f.failBuild(false);
   assert.deepEqual(f.publish().map(item => item.source), [f.second]);
   assert.equal(f.releases.length, 2);
