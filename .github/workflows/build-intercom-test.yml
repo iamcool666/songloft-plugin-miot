@@ -1,0 +1,65 @@
+name: Build Intercom Test Package
+
+on:
+  push:
+    branches:
+      - feature/intercom-speaker-mute-restore
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'frontend/**'
+      - 'plugin.json'
+      - '.github/workflows/build-intercom-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout MIoT plugin
+        uses: actions/checkout@v4
+        with:
+          path: plugins/src/miot
+      - name: Checkout plugin toolchain
+        uses: actions/checkout@v4
+        with:
+          repository: songloft-org/plugin-toolchain
+          path: plugins/toolchain
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            plugins/src/miot/package-lock.json
+            plugins/src/miot/frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: plugins/src/miot
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix frontend --no-audit --no-fund
+      - name: Build plugin package
+        working-directory: plugins/src/miot
+        env:
+          PLUGIN_TOOLCHAIN_PATH: ${{ github.workspace }}/plugins/toolchain
+        run: |
+          npm run build
+          npm run validate
+          npx tsc --noEmit
+          npm run typecheck --prefix frontend
+          npm test --prefix frontend
+          node --test tests/conversation_monitor.test.mjs tests/remote_caller_intercom.test.mjs
+      - name: Upload installable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: miot-intercom-test-${{ github.sha }}
+          path: plugins/src/miot/dist/*.jsplugin.zip
+          if-no-files-found: error
+          retention-days: 14
