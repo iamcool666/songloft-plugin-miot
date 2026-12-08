@@ -5,6 +5,7 @@
 import { ungzip } from 'pako';
 import { httpFetch } from '../utils/http';
 import type { XiaomiTokenInfo } from '../types';
+import { getSpeakerHushSpec } from './speaker-hush';
 import {
   MIIO_API_BASE_URL,
   MIIO_USER_AGENT,
@@ -101,16 +102,18 @@ export class MiIOClient {
     return ok;
   }
 
-  /** S12A：扬声器播放服务 SIID=4、暂停动作 AIID=1。 */
-  async pauseSpeakerForIntercom(did: string): Promise<boolean> {
+  /** 按音箱硬件型号调用对应的 MIoT 播放器暂停动作。 */
+  async pauseSpeakerForIntercom(did: string, hardware: string): Promise<boolean> {
     if (!did) return false;
-    const result = await this.miotAction(did, 4, 1, []);
+    const spec = getSpeakerHushSpec(hardware);
+    if (!spec) return false;
+    const result = await this.miotAction(did, spec.pauseSiid, spec.pauseAiid, []);
     if (result === null) return false;
     const code = result && typeof result === 'object' && 'code' in result
       ? Number((result as Record<string, unknown>).code)
       : 0;
     const ok = code === 0 || code === 1;
-    if (!ok) songloft.log.warn('[MiIOClient] pauseSpeakerForIntercom failed did=' + did + ' code=' + code);
+    if (!ok) songloft.log.warn('[MiIOClient] pauseSpeakerForIntercom failed did=' + did + ' hardware=' + hardware + ' siid=' + spec.pauseSiid + ' aiid=' + spec.pauseAiid + ' code=' + code);
     return ok;
   }
 
