@@ -8,6 +8,8 @@ const { RemoteCallerIntercom } = load('../src/conversation/remote-caller-interco
 function createHarness(t) {
   const sent = [];
   const spoken = [];
+  const speakerEvents = [];
+  let releaseMessageSend;
   const timers = new Map();
   const original = {
     songloft: globalThis.songloft,
@@ -21,6 +23,7 @@ function createHarness(t) {
     comm: {
       send: async (to, action, payload) => {
         sent.push({ to, action, payload });
+        if (action === 'miot.intercom.message' && releaseMessageSend) await new Promise(resolve => { releaseMessageSend = resolve; });
       },
     },
     log: { info() {}, warn() {}, error() {} },
@@ -39,6 +42,8 @@ function createHarness(t) {
   const intercom = new RemoteCallerIntercom(
     { getVoiceCommands: async () => commands },
     async (_account, _device, text) => { spoken.push(text); },
+    async () => { speakerEvents.push('mute'); return false; },
+    async (_account, _device, originalMuted) => { speakerEvents.push('restore:' + originalMuted); return true; },
   );
   const message = text => ({
     account_id: 'account-1',
@@ -51,7 +56,7 @@ function createHarness(t) {
     },
   });
 
-  return { intercom, sent, spoken, timers, message, commands };
+  return { intercom, sent, spoken, speakerEvents, timers, message, commands };
 }
 
 async function settle() {
@@ -82,6 +87,21 @@ test('speech fragments are merged and sent after three seconds of silence', asyn
   const messages = h.sent.filter(item => item.action === 'miot.intercom.message');
   assert.equal(messages.length, 1);
   assert.equal(messages[0].payload.text, '我今天想吃火锅');
+  h.intercom.close();
+});
+
+test('speaker is muted for a speech burst and restored while the message is being sent', async t => {
+  const h = createHarness(t);
+  await h.intercom.handle(h.message('发信息'));
+  await h.intercom.handle(h.message('请帮我开灯'));
+
+  const flush = [...h.timers.values()].find(timer => timer.ms === 3_000);
+  assert.ok(flush);
+  flush.fn();
+  await settle();
+
+  assert.deepEqual(h.speakerEvents, ['mute', 'restore:false']);
+  assert.equal(h.sent.some(item => item.action === 'miot.intercom.message'), true);
   h.intercom.close();
 });
 
