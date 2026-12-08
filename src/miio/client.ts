@@ -59,6 +59,48 @@ export class MiIOClient {
     return ok;
   }
 
+  /**
+   * 读取音箱扬声器静音属性（speaker 服务 SIID=2，mute PIID=2）。
+   * 注意：这里只访问扬声器，不操作 microphone 服务。
+   */
+  async getSpeakerMute(did: string): Promise<boolean | null> {
+    if (!did) return null;
+    const result = await this.miioRequest('/miotspec/prop/get', {
+      params: [{ did, siid: 2, piid: 2 }],
+    });
+    const property = Array.isArray(result)
+      ? result.find((item: any) => item && Number(item.siid) === 2 && Number(item.piid) === 2) || result[0]
+      : result as any;
+    if (!property || typeof property !== 'object' || Number(property.code) !== 0) {
+      songloft.log.warn('[MiIOClient] getSpeakerMute failed did=' + did);
+      return null;
+    }
+    const value = property.value;
+    if (typeof value === 'boolean') return value;
+    if (value === 0 || value === 1) return value === 1;
+    songloft.log.warn('[MiIOClient] getSpeakerMute returned invalid value did=' + did);
+    return null;
+  }
+
+  /**
+   * 设置扬声器静音属性（speaker 服务 SIID=2，mute PIID=2）。
+   */
+  async setSpeakerMute(did: string, muted: boolean): Promise<boolean> {
+    if (!did) return false;
+    const result = await this.miioRequest('/miotspec/prop/set', {
+      params: [{ did, siid: 2, piid: 2, value: muted }],
+    });
+    if (Array.isArray(result)) {
+      const property = result.find((item: any) => item && Number(item.siid) === 2 && Number(item.piid) === 2) || result[0];
+      const ok = !!property && typeof property === 'object' && Number(property.code) === 0;
+      if (!ok) songloft.log.warn('[MiIOClient] setSpeakerMute failed did=' + did + ' muted=' + muted);
+      return ok;
+    }
+    const ok = !!result && typeof result === 'object' && Number((result as any).code) === 0;
+    if (!ok) songloft.log.warn('[MiIOClient] setSpeakerMute failed did=' + did + ' muted=' + muted);
+    return ok;
+  }
+
   private async miotAction(did: string, siid: number, aiid: number, args: unknown[], current?: () => boolean): Promise<unknown | null> {
     return this.miioRequest('/miotspec/action', {
       params: {
