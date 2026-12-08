@@ -48,7 +48,7 @@ function createHarness(t) {
   const intercom = new RemoteCallerIntercom(
     { getVoiceCommands: async () => commands },
     async (_account, _device, text) => { spoken.push(text); },
-    async () => { speakerEvents.push('mute'); return { muted: false, volume: 35 }; },
+    async () => { speakerEvents.push('mute'); return { muted: false, volume: 35, muteManaged: true }; },
     async (_account, _device, original) => { speakerEvents.push('restore:' + original.muted + ':' + original.volume); return true; },
   );
   const message = text => ({
