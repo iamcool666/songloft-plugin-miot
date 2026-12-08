@@ -6,7 +6,7 @@ const CALLER_ENTRY = 'remote-caller';
 const MESSAGE_ACTION = 'miot.intercom.message';
 const MODE_ACTION = 'miot.intercom.mode';
 const IDLE_TIMEOUT_MS = 60_000;
-/** 识别结果连续静默 3 秒后，合并为一条消息发送。 */
+/** 识别结果连续静默 3 秒后统一发送；退出对讲时会提前刷新缓冲区。 */
 const MESSAGE_QUIET_MS = 3_000;
 
 interface IntercomSession {
