@@ -54,7 +54,7 @@ const { MinaHTTPClient } = loadSource('../src/mina/client.ts', {
   '../utils/debug': { isDebugLog: () => false }, './constants': minaConstants, '../miio/client': {},
 });
 const { MinaService } = loadSource('../src/service/service.ts', {
-  '../mina/auth': {}, '../mina/constants': minaConstants,
+  '../mina/auth': {}, '../mina/constants': minaConstants, '../miio/client': {},
 });
 const players = loadSource('../src/player/manager.ts', {
   '../playback/device_state': deviceState,
@@ -4124,7 +4124,7 @@ test('DLNA takeover invalidates pending voice analysis before it can replace the
     const { PlaybackCoordinator } = loadSource('../src/playback/coordinator.ts', { '../chat/types': chatTypes });
     const { manager } = player(), wait = deferred(), calls = [];
     manager.minaService.setOnControl = callback => { manager.minaService.notifyControl = callback; };
-    const config = { getChatConfig: async () => chatTypes.DEFAULT_CHAT_CONFIG, findDeviceGroup: async () => null };
+    const config = { getConfig: async () => ({ speaker_hush_enabled: false }), getChatConfig: async () => chatTypes.DEFAULT_CHAT_CONFIG, findDeviceGroup: async () => null };
     const playback = new PlaybackCoordinator({ get: () => manager }, manager.minaService, config);
     const music = { cancelPendingResume() { }, hasFixedControl: async () => false, handleMessage: async (_message, options) => { await wait.promise; if (options.current()) calls.push('stale music'); return true; } };
     const chat = { status: () => ({ phase: 'completed', followup_until: 0 }), interruptForRouting: async () => undefined };
