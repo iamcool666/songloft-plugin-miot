@@ -4,6 +4,7 @@ import type { MusicCommandService } from '../music/service';
 import type { AIChatService } from '../chat/service';
 import type { PlaybackCoordinator } from '../playback/coordinator';
 import type { SpeakerState } from '../miio/speaker-hush';
+import type { HushLease, SongHush } from '../playback/song_hush';
 import { DEFAULT_CHAT_CONFIG, chatScope } from '../chat/types';
 import {
   conversationQuery,
@@ -22,6 +23,8 @@ export class VoiceDispatcher {
     private playback: PlaybackCoordinator,
     private quietSpeaker?: (account: string, device: string) => Promise<SpeakerState | null>,
     private restoreSpeaker?: (account: string, device: string, original: SpeakerState) => Promise<boolean>,
+    /** 点歌静音接管：提供时取代 quietSpeaker/restoreSpeaker（后者只在它缺省时作为旧路径）。 */
+    private songHush?: SongHush,
   ) {
     playback.setOnDeviceControl?.((account, device) => this.invalidateDevice(account, device));
   }
@@ -56,15 +59,21 @@ export class VoiceDispatcher {
   private async dispatch(message: ConversationMessage, text: string, current: () => boolean): Promise<void> {
     // 与 TrackFerry 一样，在点歌请求进入规则/AI 检索前先静音，避免识别等待期间小爱抢先播报。
     // 非点歌口令不触发；Remote Caller 对讲已在上游拦截，不会重复静音。
+    //
+    // 有 songHush 时静音的生命周期不再由这里的 finally 结束：歌推出之后由 SongHush 的守护任务确认出声再恢复，
+    // 这里的 lease.end() 只负责「没有推歌」的结局（未匹配、失败、被取代）。
+    let lease: HushLease | null = null;
     let hushPromise: Promise<SpeakerState | null> | null = null;
     const hushConfig = await this.config.getConfig().catch(() => null);
     const hushEnabled = hushConfig?.speaker_hush_enabled === true;
-    const shouldHush = hushEnabled && this.quietSpeaker && await this.music.shouldHushForVoiceRecognition(text).catch(error => {
+    const shouldHush = hushEnabled && (this.songHush || this.quietSpeaker) && await this.music.shouldHushForVoiceRecognition(text).catch(error => {
       songloft.log.warn('[VoiceDispatcher] music intent check failed: ' + String(error));
       return false;
     });
-    if (shouldHush && this.quietSpeaker) {
-      // 与 TrackFerry Quiet() 一样：先启动静音任务，不等待设备 RPC 完成才开始分流/检索。
+    if (shouldHush && this.songHush) {
+      lease = this.songHush.quiet(message.account_id, message.device_id, current);
+    } else if (shouldHush && this.quietSpeaker) {
+      // 旧路径：与 TrackFerry Quiet() 一样先启动静音任务，不等待设备 RPC 完成才开始分流/检索。
       try {
         hushPromise = this.quietSpeaker(message.account_id, message.device_id);
       } catch (error) {
@@ -74,6 +83,13 @@ export class VoiceDispatcher {
     try {
       await this.dispatchCore(message, text, current);
     } finally {
+      if (lease) {
+        try {
+          await lease.end();
+        } catch (error) {
+          songloft.log.warn('[VoiceDispatcher] song hush end failed: ' + String(error));
+        }
+      }
       if (hushPromise && this.restoreSpeaker) {
         try {
           const original = await hushPromise;

@@ -2,6 +2,7 @@ import { AIClient } from './ai/client';
 import { AIChatService } from './chat/service';
 import { SpeechService } from './chat/speech';
 import { PlaybackCoordinator } from './playback/coordinator';
+import { SongHush } from './playback/song_hush';
 import { VoiceDispatcher } from './voicecmd/dispatcher';
 import { chatBody, registerChatHandlers } from './handlers/chat';
 import { WS_CHAT_PATH, handleChatWebSocket } from './ws/chat-stream';
@@ -115,6 +116,7 @@ let memoryService: MemoryService;
 let dlnaReceiver: DLNAReceivers;
 let aiChat: AIChatService;
 let voiceDispatcher: VoiceDispatcher;
+let songHush: SongHush;
 
 async function onInit(): Promise<void> {
   songloft.log.info('MIoT 智能音箱插件初始化...');
@@ -188,6 +190,13 @@ async function onInit(): Promise<void> {
     new SpeechService(minaService),
     aiClient,
   );
+  // 点歌静音接管（TrackFerry takeover 的完整生命周期）。仅对 OH2P 这类顽固型号默认加米家静音；
+  // 其他型号要加，把型号写进配置 speaker_hush_strong_models（字符串数组）。
+  songHush = new SongHush(accountManager, minaService, playlistManagerMap, async () => {
+    const list = ((await configManager.getConfig()) as unknown as Record<string, unknown>).speaker_hush_strong_models;
+    return Array.isArray(list) ? list.filter((model): model is string => typeof model === 'string') : [];
+  });
+  songHush.start();
   voiceDispatcher = new VoiceDispatcher(
     configManager,
     voiceEngine,
@@ -195,6 +204,7 @@ async function onInit(): Promise<void> {
     playback,
     (accountId, deviceId) => minaService.muteSpeakerForVoiceRecognition(accountId, deviceId),
     (accountId, deviceId, originalState) => minaService.restoreSpeakerAfterVoiceRecognition(accountId, deviceId, originalState),
+    songHush,
   );
 
   const executor = new TaskExecutor(
@@ -317,6 +327,8 @@ async function onDeinit(): Promise<void> {
   songloft.log.info('MIoT 智能音箱插件停止...');
   remoteCallerIntercom?.close();
   voiceDispatcher?.close();
+  // 卸载/热重载前把被压住的音量放回去，否则音箱会一直哑着。
+  await songHush?.close();
   aiChat?.close();
   voiceEngine?.close();
   await dlnaReceiver?.close();
@@ -327,7 +339,7 @@ async function onDeinit(): Promise<void> {
   songloft.log.info('MIoT 智能音箱插件已停止');
 }
 
-// 后端热重载（自动更新）前的忙碌探测：正在播放时返回 busy，让后端把重载推迟到空闲，
+// 后端热重载（自动更新）前的忙碰探测：正在播放时返回 busy，让后端把重载推迟到空闲，
 // 避免自动更新在播放中途打断播放。手动更新不受影响，仍然立即重载。
 //
 // 必须返回 JSON **字符串**：宿主的 ExecuteJS 用 fmt.Sprintf("%v") 字符串化返回值，
@@ -342,7 +354,7 @@ async function onQueryBusy(): Promise<string> {
     return JSON.stringify({ busy: reason !== '', reason });
   } catch (e) {
     // 探测本身出错时按空闲处理，不能因为探测失败就永久阻塞更新
-    songloft.log.warn('[onQueryBusy] 忙碌探测失败，按空闲处理: ' + String(e));
+    songloft.log.warn('[onQueryBusy] 忙碰探测失败，按空闲处理: ' + String(e));
     return JSON.stringify({ busy: false, reason: '' });
   }
 }
