@@ -10,6 +10,24 @@ Include rule, scope, full owner/repo#number, failure/fix commit SHAs, actual val
 
 ## Entries
 
+### Score playlists using title boundaries and complete numbers
+
+- Reproduced [songloft-org/songloft-plugin-miot#162](https://github.com/songloft-org/songloft-plugin-miot/issues/162) on plugin baseline `8a7bda8`. A request for volume ten also scored volume sixteen as a substring match and ranked it first because its full playlist name was shorter.
+- Rank exact names first, followed by title phrases bounded by separators or the ends of the name, ordinary substrings, and edit distance. Score partial number matches zero and use the strongest occurrence when a term appears more than once. The regressions use the voice handler and command test entry points to check the playback ID, preview, and no-match response. The first fix checked only number boundaries and still ranked the shorter “故事十周年” first for “故事十”. The title phrase regression covers that case. Physical speaker Not run. Seen 1× (2026-12-11).
+- Follow-up regressions showed that edit distance could still select a different episode and that numeral formats influenced ranking when candidates mixed forms such as “第十七集” and “第18集”. Normalize and compare explicit episode numbers before scoring titles. A number in the main title takes precedence over a sort prefix or a number in the subtitle. Exercise missing episodes, numeral formats, title-to-episode separators, sort prefixes, and an ordinary match such as “周一” for “周一摇滚” through voice playback and the command test entry point. The Seen count stays the same.
+
+### Clear the last measured duration before replaying a fixed-link track
+
+- In the isolated [songloft-org/songloft#629](https://github.com/songloft-org/songloft/issues/629) regression, plugin baseline `0c4a27e` measured 32 seconds and kept that value on the queue entry when replaying the same song.
+- Measure a track marked `bypass_cache` again on each play. Prefer the device duration and fall back to a fresh origin probe. The regression covers replay with a 41-second device duration and a device reporting neither duration nor position, which advances at the origin's current 41-second duration. Seen 1× (2026-12-11).
+
+### Run both full suites after adding runtime dependencies to configuration
+
+- For [songloft-org/songloft#630](https://github.com/songloft-org/songloft/issues/630), the first request-body changes on plugin baseline `ccfaee1` passed targeted tests and type checks. The full suites reported `unexpected dependency` and `parseAIRequestBody is not defined`. Some tests transpile source files and supply dependencies explicitly, so type checks cannot detect missing imports in those fixtures.
+- Playback tests use the shared loader for the actual chat configuration module. Frontend state tests supply the actual parser and configuration default. All 1,602 plugin tests and 160 frontend tests passed on Linux x86_64 with Node 22.17.1. Seen 1× (2026-12-11).
+- Integrating upstream commit `a7268dd` on the same date reproduced five release test failures. When renaming storage keys for Windows, update fixtures that seed old or corrupt payloads directly. The release workflow validates older commits in order, so passing tests on a later commit establish only that commit's result. [Earlier release logs](https://github.com/songloft-org/songloft-plugin-miot/actions/runs/48294288644)
+- To recover the queue, pair `a7268dd` with `0c4a27e` by full SHA and require the very next package commit to pass every check. Regression tests cover leaving the queue position intact on replacement failure, rejecting an intervening code commit, and reconciling metadata for an existing release. The Seen count stays the same. [Release rules](docs/en/releases.md)
+
 ### Verify both saving and routing intercom commands
 
 - The voice-command endpoint at `340aca2` saved and returned custom phrases, while intercom only recognized the built-in phrases. Read enabled aliases before dispatching to the ordinary voice engine and preserve the built-in phrases.
