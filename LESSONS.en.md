@@ -10,6 +10,22 @@ Include rule, scope, full owner/repo#number, failure/fix commit SHAs, actual val
 
 ## Entries
 
+### Confirm the full list was loaded before replacing it
+
+- While reviewing [songloft-org/songloft-plugin-miot#167](https://github.com/songloft-org/songloft-plugin-miot/pull/167), we injected a 503 on the first custom-command read in Chromium on `8dfca5c`. Settings displayed an empty list. Creating and saving a command erased the existing command on the server.
+- Disable full-list writes after read or write failures and keep the last successfully loaded list. The fix on top of `b2b5912` replayed the same failure in Chromium. Retrying the read and then creating a command preserved both entries on the server. A unit test also covers a committed write whose response was lost, requiring a fresh read before a second save. Seen 1× (2026-12-15).
+
+### Check AI analysis results against the current voice command switches
+
+- On plugin baseline `c0a1c08`, the analyzer accepted the model's action directly. Keyword matching also read the substring “分钟后关闭” (turn off in minutes) as a timer in “10分钟后关闭电视” (turn off the TV in 10 minutes). A local model fixture reproduced the high-confidence sleep timer in the AI test. [songloft-org/songloft-plugin-miot#166](https://github.com/songloft-org/songloft-plugin-miot/issues/166)
+- Check timer intent against the original utterance and read the voice command table after the model responds. Check the individual switch for parameterized actions. Verify `unknown`, confirmation speech, and timer state across the AI test, voice handler, and execution test. Also verify that a disabled delayed stop cannot fall through to immediate stop. Install the QuickJS bytecode package on a temporary Songloft backend, save the switches via HTTP, and verify household timers, music timers, and song requests. Testing with the reported model and physical speaker remains pending. Seen 1× (2026-12-15).
+- The same-day review reproduced unintended stops with leading phrases, compound durations, and coordinated actions. It also reproduced incorrect rejection of “停止播放，辛苦了” and “暂停一下音乐”. Check the clause that contains the timed action and verify the text following a generic keyword in both exact and fuzzy matching. Regressions cover negation, song-count timers, song titles containing household commands, independent command switches, and the absence of stop confirmations or timers for rejected requests. The Seen count stays the same.
+
+### Verify lyric density by counting fully visible rows
+
+- For [songloft-org/songloft#637](https://github.com/songloft-org/songloft/issues/637), plugin baseline `f3ea3d6` set a fixed minimum row height of 48 px. That minimum limits how many lines fit even when the font shrinks. Let row height follow font size and vertical padding while preserving the default appearance.
+- In Chromium 121, save through the plugin settings page and reload. The 390×740 fixture showed seven complete 48 px rows at defaults and 17 complete 22 px rows with a 12 px font and 0 px spacing. Read the values back through the real configuration endpoint and verify manual browsing and resuming follow mode. The baseline package failed the regression at the missing setting. Physical speaker sync was not measured. Seen 1× (2026-12-14).
+
 ### Check which playback API was used when speaker status is inaccurate
 
 - The reporter heard playback over the direct URL on a QH2P while the device reported paused status and a frozen position for several minutes. In v2026.12.13.2 (`bb2b302`), the plugin supplies `music_api_model_defaults`, and users can disable Music API for supported models through `music_api_model_disabled`. [songloft-org/songloft-plugin-miot#165](https://github.com/songloft-org/songloft-plugin-miot/issues/165)

@@ -143,6 +143,9 @@ export const state = reactive({
   schedules: [] as ScheduledTask[],
   scheduleLogs: [] as ScheduleLog[],
   voiceCommands: [] as VoiceCommand[],
+  customVoiceCommands: [] as VoiceCommand[],
+  customVoiceCommandsStatus: "loading" as "loading" | "ready" | "error" | "saving",
+  customVoiceCommandsError: "",
   conversationMessages: [] as ConversationMessage[],
   conversationStatus: null as Record<string, unknown> | null,
   webhooks: [] as Webhook[],
@@ -1432,6 +1435,41 @@ export async function saveVoiceCommands(
   await post("/voice-commands", { commands });
   state.voiceCommands = commands;
   notify("语音口令已保存", "success");
+}
+
+export const loadCustomVoiceCommands = sharePending(async () => {
+  if (state.customVoiceCommandsStatus === "saving") return;
+  state.customVoiceCommandsStatus = "loading";
+  state.customVoiceCommandsError = "";
+  try {
+    const result = await get<{ commands: VoiceCommand[] }>("/custom-commands");
+    if (!Array.isArray(result?.commands)) throw new Error("自定义口令响应格式无效");
+    state.customVoiceCommands = result.commands;
+    state.customVoiceCommandsStatus = "ready";
+  } catch (error) {
+    state.customVoiceCommandsError = `读取自定义口令失败：${messageOf(error)}`;
+    state.customVoiceCommandsStatus = "error";
+  }
+});
+
+export async function saveCustomVoiceCommands(commands: VoiceCommand[]): Promise<void> {
+  if (state.customVoiceCommandsStatus !== "ready") {
+    throw new Error("请先加载自定义口令，等待当前操作完成");
+  }
+  state.customVoiceCommandsStatus = "saving";
+  try {
+    const result = await post<{ commands: VoiceCommand[] }>("/custom-commands", { commands });
+    if (!Array.isArray(result?.commands)) {
+      throw new Error("保存响应格式无效");
+    }
+    state.customVoiceCommands = result.commands;
+  } catch (error) {
+    state.customVoiceCommandsStatus = "error";
+    state.customVoiceCommandsError = `保存自定义口令失败，请重新读取：${messageOf(error)}`;
+    throw error;
+  }
+  state.customVoiceCommandsStatus = "ready";
+  notify("自定义口令已保存", "success");
 }
 
 export async function loadConversationMessages(): Promise<void> {

@@ -34,6 +34,13 @@ npm run validate
 
 The Node 22 type-stripping flag is required for tests that import TS directly. Building first generates dictionaries/holiday data, then builds the frontend, packages assets, and compiles QuickJS bytecode. `static/index.html` and `dist/` are ignored build outputs. For frontend changes, also run `npm run typecheck && npm run build && npm test` in `frontend/`. Changes involving host playback APIs, Range, or timers require the related Go regressions and `make check` in the parent.
 
+## Custom voice commands
+
+- Settings → Voice → Commands → Custom commands maintains a separate `custom_voice_commands` list through `GET/POST /custom-commands`. POST replaces the whole list and rejects the entire request if an entry is invalid. Editing requires a successful read of the full list. After a read or write failure, the page reloads the list before allowing another save.
+- Shape: `{ type:'custom', keywords, actions:[{type,value?,artist?}], enabled, note? }`. Matching shares `matchCommand`'s longest-keyword rule with built-ins, and `COMMAND_PRIORITY.custom=0` breaks ties at the same position and length. `custom` is a fixed control type: a hit runs the action chain immediately in `processMessage` and skips search/AI/memory.
+- `executeCustomCommand` checks that the voice request is current before each action. A failed action logs a warning and the chain continues. Successful custom volume changes propagate to the speaker group. An empty volume still falls back to read-back. The editor, save handler, and executor share timer parsing for 1–999 minutes or 1–99 tracks. Bare numbers mean minutes. Timer actions reuse `withSleepTimerResume`.
+- Spoken commands run custom chains when voice commands are enabled. A custom match in `/voice-commands/test` runs the chain directly and previews its first playback action. Keep backend `CUSTOM_ACTION_TYPES` and frontend `CUSTOM_ACTION_META` in sync when adding action types.
+
 ## Lessons from public host APIs
 
 - The public object at the end of the host's `internal/jsplugin/assets/common.js` determines the available `window.SongloftPlugin` members. Use `SongloftPluginGlobal` from `@songloft/client-sdk` instead of handwritten host API types.

@@ -57,6 +57,8 @@ export interface MiotConfig {
   hourly_chime_resume_enabled: boolean;
   default_cover_id: string | number;
   touchscreen_lyrics_enabled: boolean;
+  lyric_font_size?: number;
+  lyric_line_spacing?: number;
   ai_config: AIConfig;
 }
 
@@ -207,6 +209,12 @@ export interface Webhook {
   url: string;
 }
 
+export interface CustomVoiceAction {
+  type: string;
+  value?: string;
+  artist?: string;
+}
+
 export interface VoiceCommand {
   id?: string;
   type: string;
@@ -215,6 +223,10 @@ export interface VoiceCommand {
   param?: string;
   enabled?: boolean;
   keywords?: string[];
+  /** 自定义口令（type="custom"）的动作链 */
+  actions?: CustomVoiceAction[];
+  /** 自定义口令备注 */
+  note?: string;
 }
 
 export interface IndexStatus {

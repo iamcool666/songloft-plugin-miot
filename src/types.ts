@@ -195,6 +195,8 @@ export interface PluginConfig {
   indicator_light_enabled?: boolean;
   default_cover_id?: string;
   touchscreen_lyrics_enabled?: boolean; // 触屏歌词：逐首匹配云端曲库以在触屏音箱显示歌词
+  lyric_font_size?: number;
+  lyric_line_spacing?: number;
   interrupt_tts_hint_enabled: boolean;
   interrupt_tts_hint_text: string;
   play_announcement_enabled: boolean;
@@ -294,12 +296,26 @@ export interface WebhookConfig {
 
 // ===== 语音口令 =====
 
+/** 自定义口令里的一个动作；按 actions 数组顺序依次执行 */
+export interface CustomVoiceAction {
+  /** 动作类型，如 play_artist / play_song / play_playlist / set_volume / sleep_timer */
+  type: string;
+  /** 动作参数：歌手名、歌名、歌单名、序号、音量值、播放模式、定时等 */
+  value?: string;
+  /** play_song 动作可选：同时限定歌手 */
+  artist?: string;
+}
+
 /** 语音口令配置 */
 export interface VoiceCommand {
-  type: string;            // "play_playlist" | "play_artist" | "play_song" | "set_play_mode" | "set_volume" | "next" | "previous" | "stop"
+  type: string;            // "play_playlist" | "play_artist" | "play_song" | "set_play_mode" | "set_volume" | "next" | "previous" | "stop" | "custom"
   keywords: string[];
   param?: string;          // 附加参数（播放模式值、音量方向等）
   enabled: boolean;
+  /** 自定义口令（type="custom"）的动作链：一句口令可触发多个连续动作 */
+  actions?: CustomVoiceAction[];
+  /** 自定义口令备注（仅展示） */
+  note?: string;
 }
 
 // ===== AI 口令分析 =====
